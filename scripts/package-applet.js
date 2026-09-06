@@ -17,6 +17,8 @@ const repositoryRoot = path.resolve(__dirname, "..");
 const payloadRoot = path.join(repositoryRoot, "files", UUID);
 const distRoot = path.join(repositoryRoot, "dist");
 const SPICE_METADATA_FILES = Object.freeze(["LICENSE", "README.md", "info.json", "screenshot.png"]);
+const STAGE_OUTPUTS = Object.freeze([UUID, `${UUID}.SHA256SUMS`]);
+const SPICE_OUTPUTS = Object.freeze(["spices", path.join("spices", UUID)]);
 const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
 const MIN_SCREENSHOT_DIMENSION = 400;
 
@@ -194,7 +196,37 @@ function parseChecksums(text) {
     return entries;
 }
 
+// Output leaves may not exist yet; resolve the existing ancestors before any
+// deletion or write so an alias such as dist -> files cannot hide source overlap.
+function resolveOutputPath(filename) {
+    const absolute = path.resolve(filename);
+    try {
+        return fs.realpathSync(absolute);
+    } catch (error) {
+        if (error.code !== "ENOENT") {
+            throw error;
+        }
+        return path.join(resolveOutputPath(path.dirname(absolute)), path.basename(absolute));
+    }
+}
+
+function containsPath(root, target) {
+    return target === root || target.startsWith(path.join(root, path.sep));
+}
+
+function protectOutput(target, sources) {
+    const output = resolveOutputPath(target);
+    for (const source of sources) {
+        const input = resolveOutputPath(source);
+        if (containsPath(input, output) || containsPath(output, input)) {
+            throw new Error(`Packaging output overlaps a source: ${target}`);
+        }
+    }
+    return output;
+}
+
 function stagePayload(sourceRoot, targetRoot, files = payloadFiles(sourceRoot)) {
+    targetRoot = protectOutput(targetRoot, [sourceRoot]);
     fs.rmSync(targetRoot, {recursive: true, force: true});
     const staged = [...files].sort(compareText);
     for (const relativePath of staged) {
@@ -268,6 +300,7 @@ function stageSpiceRelease(
     files = appletPayloadFiles(appletRoot),
 ) {
     const {metadataFiles} = inspectSpiceSources(projectRoot, appletRoot);
+    targetRoot = protectOutput(targetRoot, [appletRoot, ...metadataFiles.values()]);
     fs.rmSync(targetRoot, {recursive: true, force: true});
     fs.mkdirSync(targetRoot, {recursive: true, mode: PAYLOAD_DIRECTORY_MODE});
     for (const [relativePath, filename] of metadataFiles) {
@@ -486,7 +519,17 @@ function releaseDirectory(directory) {
     fs.chmodSync(directory, PAYLOAD_DIRECTORY_MODE);
 }
 
+function validateDistribution(dist, outputs) {
+    const sources = [payloadRoot, ...SPICE_METADATA_FILES.map((name) => path.join(repositoryRoot, name))];
+    const directory = protectOutput(dist, sources);
+    for (const name of outputs) {
+        protectOutput(path.join(directory, name), sources);
+    }
+    return directory;
+}
+
 function commandStage(log, dist = distRoot, files = appletPayloadFiles(payloadRoot)) {
+    dist = validateDistribution(dist, STAGE_OUTPUTS);
     releaseDirectory(dist);
     const staged = stagePayload(payloadRoot, path.join(dist, UUID), files);
     writeReleaseFile(path.join(dist, `${UUID}.SHA256SUMS`), buildChecksums(payloadRoot, files));
@@ -500,6 +543,9 @@ function commandStage(log, dist = distRoot, files = appletPayloadFiles(payloadRo
 // over — staging, the archive, the Spice tree — and hashed the archive twice
 // to write the same digest into two places.
 function commandPack(log, dist = distRoot) {
+    dist = validateDistribution(dist, [
+        ...STAGE_OUTPUTS, ...SPICE_OUTPUTS, `${UUID}.tar`, `${UUID}.tar.sha256`,
+    ]);
     const files = appletPayloadFiles(payloadRoot);
     // The previous run's outputs go before this one's are written, digest
     // first. A pack that dies partway used to leave the new checksum manifest
@@ -521,6 +567,7 @@ function commandPack(log, dist = distRoot) {
 }
 
 function commandSpice(log, dist = distRoot, files = appletPayloadFiles(payloadRoot)) {
+    dist = validateDistribution(dist, SPICE_OUTPUTS);
     releaseDirectory(dist);
     releaseDirectory(path.join(dist, "spices"));
     const target = path.join(dist, "spices", UUID);

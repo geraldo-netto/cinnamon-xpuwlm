@@ -4,7 +4,6 @@
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| XTPU-0286 | open | high | s | Reject packaging destinations that resolve into the source tree before deleting or writing anything. `scripts/package-applet.js:197-203,489-491` removes the staging destination without checking its resolved relationship to the payload; a `dist -> files` symlink makes the default destination alias the source applet. A temporary fixture reproduced deletion of `metadata.json` followed by `ENOENT`. Validate existing output ancestors for stage, pack, and spice, and cover symlink aliases without touching real source files. |
 
 ## Blocked / Deferred
 
