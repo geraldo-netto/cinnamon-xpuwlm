@@ -4,7 +4,6 @@
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| XTPU-0285 | open | medium | s | Allow a corrected snapshot path to supersede a stalled read. `applet.js:273-291` returns whenever `_reading` is true, while `lib/snapshot-reader.js:462` starts uncancellable I/O; changing `runtime-state-path` therefore never opens the replacement file until the old read answers. Reproduced with the integration harness's deferred reader: only the original path is requested after changing settings and refreshing. Cancel or invalidate the old request on path changes and teardown, and ignore late callbacks from superseded reads. |
 | XTPU-0286 | open | high | s | Reject packaging destinations that resolve into the source tree before deleting or writing anything. `scripts/package-applet.js:197-203,489-491` removes the staging destination without checking its resolved relationship to the payload; a `dist -> files` symlink makes the default destination alias the source applet. A temporary fixture reproduced deletion of `metadata.json` followed by `ENOENT`. Validate existing output ancestors for stage, pack, and spice, and cover symlink aliases without touching real source files. |
 
 ## Blocked / Deferred

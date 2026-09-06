@@ -111,6 +111,7 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
         this._destroyed = false;
         this._timer = null;
         this._reading = false;
+        this._readGeneration = 0;
         // When the outstanding read was asked for, so a read that never
         // answers can be told from one that has only just been started, and
         // what it was asked for: a read that never answers is the one failure
@@ -268,16 +269,18 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
     // Asked for, not waited on. The applet runs on the compositor thread, so a
     // blocking read of a document that grows with the host would stall the
     // desktop once a tick; the bytes arrive on a callback instead. A tick that
-    // finds the previous read still outstanding is dropped rather than queued,
-    // because two reads in flight would draw the older answer last.
+    // finds the same path outstanding is dropped rather than queued. A changed
+    // path starts a new generation without waiting for the old I/O to finish.
     refresh() {
         if (this._destroyed) {
             return false;
         }
-        if (this._reading) {
+        const target = this._statePath();
+        if (this._reading && this._readingTarget === target) {
             return this._reportUnansweredRead();
         }
-        const target = this._statePath();
+        this._readGeneration += 1;
+        const generation = this._readGeneration;
         this._reading = true;
         this._readingSince = this._now();
         this._readingTarget = target;
@@ -287,19 +290,14 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
             this._environment,
             target,
             this._now,
-            (state) => this._receiveState(state, target),
+            (state) => this._receiveState(state, target, generation),
         );
         return true;
     }
 
-    // A read that never answers is a fact the panel has to draw. `_reading` is
-    // lowered by the answer and by nothing else, so a `load_contents_async`
-    // whose callback never arrives — a stalled network mount, a reply that is
-    // lost — has every later tick dropped as "a read is already in flight",
-    // and the panel goes on showing "online, 3 running" for a runtime that
-    // stopped an hour ago. The read is still owned by the mainloop and is
-    // still the one that will lower the latch; what changes is that the wait
-    // stops being invisible.
+    // A stalled read still owns its path until it answers, the path changes,
+    // or the applet leaves the panel. Report that wait instead of continuing
+    // to present the last successful snapshot as current.
     _reportUnansweredRead() {
         const waited = this._now() - this._readingSince;
         if (waited <= SnapshotReader.STALE_AFTER_MS) {
@@ -317,23 +315,13 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
         return true;
     }
 
-    // The read outlives the turn that started it, so an applet removed from
-    // the panel while one was in flight neither keeps the answer nor draws it.
-    // `_render` refuses the draw on its own; this is about the state.
-    //
-    // And it outlives the setting it was started from. The settings binding
-    // answers a change to the snapshot path by asking for a refresh, which a
-    // read already in flight refuses — so the state that then arrived was read
-    // from the *previous* file and was drawn as though it were the new one,
-    // with the new one unread until the next tick: up to a minute at the top
-    // of the refresh range. A state read from a path the applet has since been
-    // pointed away from is discarded, and the read the change asked for is the
-    // one made instead.
-    _receiveState(state, target) {
-        this._reading = false;
-        if (this._destroyed) {
+    // Only the current request may retire the latch or publish a state. Path
+    // equality alone cannot distinguish the first A from the last in A→B→A.
+    _receiveState(state, target, generation) {
+        if (this._destroyed || generation !== this._readGeneration) {
             return false;
         }
+        this._reading = false;
         if (target !== this._statePath()) {
             return this.refresh();
         }
@@ -513,6 +501,8 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
             return false;
         }
         this._destroyed = true;
+        this._readGeneration += 1;
+        this._reading = false;
         releaseEach(this._logger, [
             ["the refresh timer", () => this._stopTimer()],
             ["the settings-window placer", () => this._settingsPlacer.cancel()],

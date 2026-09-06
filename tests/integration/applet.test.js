@@ -855,9 +855,9 @@ function deferredEnvironment(contents) {
     const pending = [];
     const file = {
         load_contents_async(_cancellable, callback) {
-            pending.push(() => callback(file, {}));
+            pending.push((answer = contents) => callback(file, {answer}));
         },
-        load_contents_finish: () => [true, contents],
+        load_contents_finish: (result) => [true, result.answer],
     };
     const paths = [];
     return {
@@ -987,6 +987,7 @@ test("a snapshot that lands after the applet was removed is not drawn", () => {
     const applet = build({environment});
     applet.on_applet_removed_from_panel();
     const drawn = applet.symbolicIconNames.length;
+    assert.equal(applet._reading, false, "teardown retires the outstanding request");
 
     pending.pop()();
 
@@ -994,9 +995,7 @@ test("a snapshot that lands after the applet was removed is not drawn", () => {
     assert.equal(applet.symbolicIconNames.length, drawn);
 });
 
-// The read outlives the setting it was started from: the binding answers a
-// path change by asking for a refresh, which the outstanding read refuses.
-test("a snapshot path changed mid-read is read again, and the old answer dropped", () => {
+test("a corrected snapshot path supersedes a stalled read immediately", () => {
     const {paths, pending, environment} = deferredEnvironment(snapshotDocument());
     const applet = build({environment});
 
@@ -1004,16 +1003,54 @@ test("a snapshot path changed mid-read is read again, and the old answer dropped
 
     applet._runtimeStatePath = "/tmp/elsewhere/state.json";
     applet.settings.bindings.get("runtime-state-path").callback();
-    assert.equal(pending.length, 1, "the outstanding read refuses a second beside it");
+    assert.equal(pending.length, 2, "the corrected path does not wait for the old read");
+    assert.equal(paths.at(-1), "/tmp/elsewhere/state.json");
 
-    pending.pop()();
+    pending.shift()();
 
     assert.equal(applet._state.runtime, "absent", "the previous file's answer is not drawn");
-    assert.equal(paths.at(-1), "/tmp/elsewhere/state.json", "the new path is read at once");
+    assert.equal(applet._reading, true, "the old callback cannot retire the replacement read");
+    applet.refresh();
+    assert.equal(paths.length, 2, "ticks still deduplicate reads for the current path");
 
     pending.pop()();
 
     assert.equal(applet._state.runtime, "connected");
+    assert.equal(applet._state.source, "/tmp/elsewhere/state.json");
+    applet.on_applet_removed_from_panel();
+});
+
+test("property: only the latest snapshot request wins in every completion order", () => {
+    const orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    for (const order of orders) {
+        const {paths, pending, environment} = deferredEnvironment(snapshotDocument());
+        const applet = build({environment});
+        const original = applet._runtimeStatePath;
+        for (const target of ["/replacement.json", original]) {
+            applet._runtimeStatePath = target;
+            applet.settings.bindings.get("runtime-state-path").callback();
+        }
+        assert.equal(paths.length, 3, "returning to the original path starts a new request");
+        let latestArrived = false;
+        for (const index of order) {
+            pending[index](snapshotDocument({metrics: {queueDepth: index + 1, runningProfiles: 0}}));
+            latestArrived ||= index === 2;
+            assert.equal(applet._state.queued, latestArrived ? 3 : 0, `completion order ${order}`);
+            assert.equal(applet._reading, !latestArrived);
+        }
+        applet.on_applet_removed_from_panel();
+    }
+});
+
+test("a path changed without a settings notification is refreshed when the read arrives", () => {
+    const {paths, pending, environment} = deferredEnvironment(snapshotDocument());
+    const applet = build({environment});
+    applet._runtimeStatePath = "/replacement.json";
+    pending.shift()();
+    assert.equal(paths.at(-1), "/replacement.json");
+    assert.equal(applet._state.runtime, "absent");
+    pending.shift()();
+    assert.equal(applet._state.source, "/replacement.json");
     applet.on_applet_removed_from_panel();
 });
 
