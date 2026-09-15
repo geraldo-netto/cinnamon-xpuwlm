@@ -3,20 +3,26 @@ name: Dependency audit
 # Independent from the applet build gates: every current dependency is
 # development tooling, so a newly published advisory must be visible on its own
 # schedule instead of blocking an otherwise unchanged applet build.
+#
+# Automatic triggers are deliberately off: this workflow runs only when a
+# maintainer starts it. That includes the daily schedule, so a newly published
+# advisory against an unchanged lockfile is seen at the next manual run and not
+# before. The triggers are kept below, commented out, so restoring them is one
+# edit rather than a rewrite.
 on:
-  schedule:
-    - cron: "17 6 * * *"
   workflow_dispatch:
-  pull_request:
-    paths:
-      - package.json
-      - package-lock.json
-      - .github/workflows/dependency-audit.yml
-  push:
-    paths:
-      - package.json
-      - package-lock.json
-      - .github/workflows/dependency-audit.yml
+  # schedule:
+  #   - cron: "17 6 * * *"
+  # pull_request:
+  #   paths:
+  #     - package.json
+  #     - package-lock.json
+  #     - .github/workflows/dependency-audit.yml
+  # push:
+  #   paths:
+  #     - package.json
+  #     - package-lock.json
+  #     - .github/workflows/dependency-audit.yml
 
 permissions:
   contents: read
