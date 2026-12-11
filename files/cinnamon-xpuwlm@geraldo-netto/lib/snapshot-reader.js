@@ -344,14 +344,12 @@ function refusalFor(environment, error) {
 // was reported fresher than it was, which is backwards for the one check that
 // exists to notice that publishing stopped. A function is read at parse time;
 // a number is still accepted, because a caller that means one fixed instant —
-// a test, or the synchronous path's own single turn — is saying so.
+// a test — is saying so.
 function resolveNow(clock) {
     return typeof clock === "function" ? clock() : clock;
 }
 
-// One document, from bytes to a runtime word. Shared by both read paths so
-// the asynchronous one cannot drift into reporting a different state for the
-// same file than the synchronous one does.
+// One document, from bytes to a runtime word.
 function stateFromContents(environment, ok, contents, clock) {
     if (!ok) {
         return failed("unreadable", "The runtime snapshot could not be read");
@@ -386,20 +384,6 @@ function readFrom(state, target) {
     return Object.freeze({...state, source: target});
 }
 
-function readSnapshot(environment, filename, clock) {
-    const {target, refusal} = resolvePath(environment, filename);
-    if (refusal !== null) {
-        return readFrom(refusal, target);
-    }
-    try {
-        const file = environment.Gio.File.new_for_path(target);
-        const [ok, contents] = file.load_contents(null);
-        return readFrom(stateFromContents(environment, ok, contents, clock), target);
-    } catch (error) {
-        return readFrom(stateFromError(environment, error), target);
-    }
-}
-
 // The panel reads this file on every tick, and the applet runs on Cinnamon's
 // compositor thread: a blocking read there stalls the whole desktop for as
 // long as the disk takes, and the document has no ceiling — the canonical
@@ -408,10 +392,12 @@ function readSnapshot(environment, filename, clock) {
 // the asynchronous form and the parse happens on its callback.
 //
 // `deliver` is called exactly once, with a state, whatever happened; the state
-// machine already has a word for every failure. The synchronous form remains
-// the fallback for a platform whose Gio offers no asynchronous load, and is
-// what the return value distinguishes: true when the read was handed to the
-// mainloop, false when it had already finished by the time this returned.
+// machine already has a word for every failure. The return value says whether
+// the read was handed to the mainloop (true) or was answered without arming
+// one (false): a path that names no file, or one Gio refuses before a read
+// can be armed. Every supported Cinnamon (6.0–6.6) ships
+// a Gio with `load_contents_async`, so there is no blocking form to fall back
+// to.
 // "Exactly once" made structural rather than promised. The consumer of a state
 // is the panel, and drawing can throw — a destroyed actor, a tooltip already
 // gone — so a delivery is not a call that always returns. Wrapped in the
@@ -444,10 +430,6 @@ function readSnapshotAsync(environment, filename, clock, deliverState) {
         file = environment.Gio.File.new_for_path(target);
     } catch (error) {
         deliver(stateFromError(environment, error));
-        return false;
-    }
-    if (typeof file.load_contents_async !== "function") {
-        deliver(readSnapshot(environment, filename, clock));
         return false;
     }
     // Arming the read can fail as loudly as finishing it — a path Gio refuses
@@ -491,7 +473,6 @@ module.exports = {
     matchesCode,
     primaryDevice,
     readFrom,
-    readSnapshot,
     readSnapshotAsync,
     refusalFor,
     resolveNow,

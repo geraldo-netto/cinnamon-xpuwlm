@@ -232,14 +232,23 @@ global.imports = {
         Gio: {
             IOErrorEnum: {NOT_FOUND: 1},
             File: {
-                new_for_path: () => ({
-                    load_contents() {
-                        if (snapshotError) {
-                            throw snapshotError;
-                        }
-                        return [true, snapshotContents];
-                    },
-                }),
+                // The panel's only read is the asynchronous one. This double
+                // answers within the call that arms it, so a refresh is drawn
+                // in the same turn and the tests below stay sequential.
+                new_for_path() {
+                    const file = {
+                        load_contents_async(_cancellable, callback) {
+                            callback(file, null);
+                        },
+                        load_contents_finish() {
+                            if (snapshotError) {
+                                throw snapshotError;
+                            }
+                            return [true, snapshotContents];
+                        },
+                    };
+                    return file;
+                },
             },
         },
         GLib: {

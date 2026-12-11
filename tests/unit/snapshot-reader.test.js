@@ -29,20 +29,30 @@ function document(overrides = {}) {
     };
 }
 
+// A Gio file whose asynchronous load answers within the call that arms it,
+// so a test reads the delivered state in the same turn. `load` is what
+// `load_contents_finish` returns or throws.
+function gioFile(load) {
+    const file = {
+        load_contents_async(_cancellable, callback) {
+            callback(file, null);
+        },
+        load_contents_finish: () => load(),
+    };
+    return file;
+}
+
 function environment({contents = null, throws = null} = {}) {
     return {
         GLib: {get_home_dir: () => "/home/tester"},
         Gio: {
             IOErrorEnum: {NOT_FOUND: 1},
             File: {
-                new_for_path: (target) => ({
-                    path: target,
-                    load_contents() {
-                        if (throws) {
-                            throw throws;
-                        }
-                        return [true, Buffer.from(contents)];
-                    },
+                new_for_path: () => gioFile(() => {
+                    if (throws) {
+                        throw throws;
+                    }
+                    return [true, Buffer.from(contents)];
                 }),
             },
         },
@@ -50,8 +60,16 @@ function environment({contents = null, throws = null} = {}) {
     };
 }
 
+// The panel's only read, answered in this turn: the one state it delivers.
+function readNow(platform, filename, clock) {
+    const delivered = [];
+    Reader.readSnapshotAsync(platform, filename, clock, (state) => delivered.push(state));
+    assert.equal(delivered.length, 1, "a read delivers exactly one state");
+    return delivered[0];
+}
+
 test("a published snapshot yields exactly the fields the panel draws", () => {
-    const state = Reader.readSnapshot(
+    const state = readNow(
         environment({contents: JSON.stringify(document())}),
         "~/state.json",
         NOW,
@@ -82,7 +100,7 @@ test("a snapshot nobody has republished is stale, not current", () => {
 
 test("a missing file is the runtime not running, not a failure to report", () => {
     const missing = Object.assign(new Error("gone"), {code: 1});
-    const state = Reader.readSnapshot(environment({throws: missing}), "~/state.json", NOW);
+    const state = readNow(environment({throws: missing}), "~/state.json", NOW);
 
     assert.equal(state.runtime, "absent");
     assert.equal(state.detail, "The runtime is not running");
@@ -97,7 +115,7 @@ test("an error from another domain is not read as the runtime being absent", () 
         code: 1,
         matches: (domain, code) => domain === "GLib.MarkupError" && code === 1,
     });
-    const state = Reader.readSnapshot(environment({throws: foreign}), "~/state.json", NOW);
+    const state = readNow(environment({throws: foreign}), "~/state.json", NOW);
 
     assert.equal(state.runtime, "unreadable");
 });
@@ -106,7 +124,7 @@ test("a GError that names the not-found code in the IO domain is absence", () =>
     const missing = Object.assign(new Error("gone"), {
         matches: (domain, code) => domain !== undefined && code === 1,
     });
-    const state = Reader.readSnapshot(environment({throws: missing}), "~/state.json", NOW);
+    const state = readNow(environment({throws: missing}), "~/state.json", NOW);
 
     assert.equal(state.runtime, "absent");
 });
@@ -114,19 +132,21 @@ test("a GError that names the not-found code in the IO domain is absence", () =>
 test("a platform that publishes no IO error domain reports a failure to read", () => {
     const environmentWithoutErrors = {
         GLib: {get_home_dir: () => "/home/tester"},
-        Gio: {File: {new_for_path: () => ({load_contents() { throw new Error("boom"); }})}},
+        Gio: {File: {new_for_path: () => gioFile(() => {
+            throw new Error("boom");
+        })}},
         decode: (value) => String(value),
     };
 
     assert.equal(
-        Reader.readSnapshot(environmentWithoutErrors, "/state.json", NOW).runtime,
+        readNow(environmentWithoutErrors, "/state.json", NOW).runtime,
         "unreadable",
     );
 });
 
 test("an unreadable file is named as unreadable rather than as absent", () => {
     const denied = Object.assign(new Error("denied"), {code: 14});
-    const state = Reader.readSnapshot(environment({throws: denied}), "~/state.json", NOW);
+    const state = readNow(environment({throws: denied}), "~/state.json", NOW);
 
     assert.equal(state.runtime, "unreadable");
 });
@@ -141,13 +161,11 @@ test("the refusals a desk meets are named rather than quoted", () => {
         Gio: {
             IOErrorEnum: {NOT_FOUND: 1, IS_DIRECTORY: 21, PERMISSION_DENIED: 14},
             File: {
-                new_for_path: () => ({
-                    load_contents() {
-                        if (throws) {
-                            throw throws;
-                        }
-                        return [true, Buffer.from(contents)];
-                    },
+                new_for_path: () => gioFile(() => {
+                    if (throws) {
+                        throw throws;
+                    }
+                    return [true, Buffer.from(contents)];
                 }),
             },
         },
@@ -158,17 +176,17 @@ test("the refusals a desk meets are named rather than quoted", () => {
         matches: (domain, expected) => domain !== undefined && expected === code,
     });
 
-    const denied = Reader.readSnapshot(platform(null, gerror(14)), "~/state.json", NOW);
+    const denied = readNow(platform(null, gerror(14)), "~/state.json", NOW);
     assert.equal(denied.runtime, "unreadable");
     assert.equal(denied.detail, "The runtime snapshot cannot be read: permission denied");
 
-    const directory = Reader.readSnapshot(platform(null, gerror(21)), "~/state", NOW);
+    const directory = readNow(platform(null, gerror(21)), "~/state", NOW);
     assert.equal(directory.runtime, "unreadable");
     assert.equal(directory.detail, "The runtime snapshot path names a directory, not a file");
 
     // A refusal nobody predicted keeps the platform's own words rather than
     // being renamed into one of these.
-    const unexpected = Reader.readSnapshot(platform(null, gerror(30)), "~/state.json", NOW);
+    const unexpected = readNow(platform(null, gerror(30)), "~/state.json", NOW);
     assert.equal(unexpected.runtime, "unreadable");
     assert.match(unexpected.detail, /could not be read: /u);
 
@@ -198,7 +216,9 @@ test("a path that runs through a file, or loops, is named rather than quoted", (
         GLib: {get_home_dir: () => "/home/tester"},
         Gio: {
             IOErrorEnum: {NOT_FOUND: 1, NOT_DIRECTORY: 20, TOO_MANY_LINKS: 41},
-            File: {new_for_path: () => ({load_contents() { throw throws; }})},
+            File: {new_for_path: () => gioFile(() => {
+                throw throws;
+            })},
         },
         decode: (buffer) => String(buffer),
     });
@@ -207,14 +227,14 @@ test("a path that runs through a file, or loops, is named rather than quoted", (
         matches: (domain, expected) => domain !== undefined && expected === code,
     });
 
-    const throughFile = Reader.readSnapshot(platform(gerror(20)), "~/f/state.json", NOW);
+    const throughFile = readNow(platform(gerror(20)), "~/f/state.json", NOW);
     assert.equal(throughFile.runtime, "unreadable");
     assert.equal(
         throughFile.detail,
         "The runtime snapshot path leads through a file, not a directory",
     );
 
-    const loop = Reader.readSnapshot(platform(gerror(41)), "~/loop", NOW);
+    const loop = readNow(platform(gerror(41)), "~/loop", NOW);
     assert.equal(loop.runtime, "unreadable");
     assert.equal(loop.detail, "The runtime snapshot path is a loop of symbolic links");
 });
@@ -236,7 +256,7 @@ test("a path the panel cannot resolve is refused, not looked for", () => {
     };
 
     for (const typed of ["state.json", ".local/state/state.json", "~", ""]) {
-        const state = Reader.readSnapshot(platform, typed, NOW);
+        const state = readNow(platform, typed, NOW);
         assert.equal(state.runtime, "unreadable");
         assert.equal(state.detail, Reader.UNRESOLVED_PATH_DETAIL);
         // The popup names what was typed, which is the thing to correct.
@@ -266,7 +286,7 @@ test("a path the panel cannot resolve is refused, not looked for", () => {
 
 test("a document that is not JSON, or not an object, is malformed", () => {
     assert.equal(
-        Reader.readSnapshot(environment({contents: "{nope"}), "~/x.json", NOW).runtime,
+        readNow(environment({contents: "{nope"}), "~/x.json", NOW).runtime,
         "malformed",
     );
     assert.equal(Reader.stateFromDocument("scalar", NOW).runtime, "malformed");
@@ -404,11 +424,11 @@ test("no available device falls back to the first one published", () => {
 test("a read the platform reports as unsuccessful is unreadable", () => {
     const failing = {
         GLib: {get_home_dir: () => "/home/tester"},
-        Gio: {IOErrorEnum: {NOT_FOUND: 1}, File: {new_for_path: () => ({load_contents: () => [false, null]})}},
+        Gio: {IOErrorEnum: {NOT_FOUND: 1}, File: {new_for_path: () => gioFile(() => [false, null])}},
         decode: () => "",
     };
 
-    assert.equal(Reader.readSnapshot(failing, "/state.json", NOW).runtime, "unreadable");
+    assert.equal(readNow(failing, "/state.json", NOW).runtime, "unreadable");
 });
 
 test("every state a read produces names the file it was read from", () => {
@@ -417,11 +437,11 @@ test("every state a read produces names the file it was read from", () => {
     const filename = "~/.local/state/xpu-workload-manager/state.json";
 
     assert.equal(
-        Reader.readSnapshot(environment({throws: missing}), filename, NOW).source,
+        readNow(environment({throws: missing}), filename, NOW).source,
         expanded,
     );
     assert.equal(
-        Reader.readSnapshot(
+        readNow(
             environment({contents: JSON.stringify(document())}),
             filename,
             NOW,
@@ -450,13 +470,13 @@ test("a snapshot larger than any guessed ceiling is still read", () => {
         GLib: {get_home_dir: () => "/home/tester"},
         Gio: {
             IOErrorEnum: {NOT_FOUND: 1},
-            File: {new_for_path: () => ({load_contents: () => [true, Buffer.from(published)]})},
+            File: {new_for_path: () => gioFile(() => [true, Buffer.from(published)])},
         },
         decode: (value) => value.toString("utf8"),
     };
 
     assert.equal(Reader.MAX_SNAPSHOT_BYTES, null);
-    assert.equal(Reader.readSnapshot(huge, "/state.json", NOW).runtime, "connected");
+    assert.equal(readNow(huge, "/state.json", NOW).runtime, "connected");
 });
 
 test("a ceiling, when one is set, is still enforced before parsing", () => {
@@ -669,20 +689,28 @@ test("a read that cannot even be started is a state, not a throw", () => {
     assert.equal(delivered[0].runtime, "unreadable");
 });
 
-// Cinnamon's Gio always offers the asynchronous form; a harness handing in a
-// double that does not must still be answered rather than left waiting.
-test("a platform without an asynchronous load falls back to the blocking read", () => {
+// Every supported Cinnamon ships a Gio with the asynchronous load, so there is
+// no blocking read to fall back to: a file object without it is a failure to
+// read, answered at once rather than left waiting.
+test("a Gio without the asynchronous load is unreadable, not read by blocking", () => {
     const delivered = [];
+    const blocking = {
+        GLib: {get_home_dir: () => "/home/tester"},
+        Gio: {
+            IOErrorEnum: {NOT_FOUND: 1},
+            File: {new_for_path: () => ({load_contents: () => [true, Buffer.from("{}")]})},
+        },
+        decode: (buffer) => buffer.toString("utf8"),
+    };
 
-    const deferred = Reader.readSnapshotAsync(
-        environment({contents: JSON.stringify(document())}),
-        "~/state.json",
-        NOW,
-        (state) => delivered.push(state),
-    );
+    const deferred = Reader.readSnapshotAsync(blocking, "~/state.json", NOW, (state) => {
+        delivered.push(state);
+    });
 
     assert.equal(deferred, false);
-    assert.equal(delivered[0].runtime, "connected");
+    assert.equal(delivered.length, 1);
+    assert.equal(delivered[0].runtime, "unreadable");
+    assert.equal(Object.hasOwn(Reader, "readSnapshot"), false);
 });
 
 // Delivering a state is a call into the panel, and drawing can throw: a
