@@ -7,13 +7,6 @@ const test = require("node:test");
 
 const ROOT = path.resolve(__dirname, "../..");
 const APPLET_UUID = "cinnamon-xpuwlm@geraldo-netto";
-const LEGACY_IDENTITY_ADAPTER = path.join(
-    ROOT,
-    "files",
-    APPLET_UUID,
-    "lib",
-    "cinnamon-state-adapter.js",
-);
 const STALE_IDENTIFIERS = Object.freeze([
     "cinnamon-tpuwlm",
     "cinnamon-tpuwm",
@@ -36,11 +29,6 @@ function filesUnder(root) {
     return found;
 }
 
-function isExplicitLegacyConstant(filename, line) {
-    return filename === LEGACY_IDENTITY_ADAPTER
-        && /^const (?:LEGACY_|OLD_)/u.test(line.trim());
-}
-
 test("project and applet identities use the canonical XPU name", () => {
     const packageJson = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
     const metadata = JSON.parse(fs.readFileSync(
@@ -58,7 +46,7 @@ test("project and applet identities use the canonical XPU name", () => {
     );
 });
 
-test("production sources contain no accidental legacy identity references", () => {
+test("production sources contain no legacy identity references", () => {
     const roots = [
         path.join(ROOT, ".github"),
         path.join(ROOT, "files"),
@@ -74,8 +62,7 @@ test("production sources contain no accidental legacy identity references", () =
     for (const filename of filenames) {
         const contents = fs.readFileSync(filename, "utf8");
         for (const [index, line] of contents.split("\n").entries()) {
-            if (STALE_IDENTIFIERS.some((identifier) => line.includes(identifier))
-                    && !isExplicitLegacyConstant(filename, line)) {
+            if (STALE_IDENTIFIERS.some((identifier) => line.includes(identifier))) {
                 stale.push(`${path.relative(ROOT, filename)}:${index + 1}`);
             }
         }

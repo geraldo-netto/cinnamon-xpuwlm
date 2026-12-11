@@ -12,8 +12,8 @@ const Package = require("../../scripts/package-applet.js");
 // in lib/ requires needs a same-name shim at the root. The helper has none:
 // every lib/ module is imported by applet.js alone, and the last bridge went
 // with the translation port. The shims are derived from the require graph
-// rather than listed, so this gate keeps them exact as the tree shrinks.
-const INTENTIONAL_ROOT_FACADES = Object.freeze([]);
+// rather than listed, so this gate keeps them exact as the tree shrinks. A
+// root module that only re-exports lib/ for some other caller is not allowed.
 
 function rootJavaScript() {
     return fs.readdirSync(Package.payloadRoot, {withFileTypes: true})
@@ -23,27 +23,19 @@ function rootJavaScript() {
         .sort(Package.compareText);
 }
 
-function shimSource(basename, role) {
-    const explanation = role === "bridge"
-        ? "Cinnamon resolves nested CommonJS imports from the applet root."
-        : "Maintained public facade; production does not load it as a root bridge.";
+function shimSource(basename) {
     return [
         "\"use strict\";",
         "",
-        `// ${explanation}`,
+        "// Cinnamon resolves nested CommonJS imports from the applet root.",
         `module.exports = require("./lib/${basename}");`,
         "",
     ].join("\n");
 }
 
-test("root shim inventory is exactly production bridges plus intentional facades", () => {
+test("root shim inventory is exactly the production bridges", () => {
     const graph = Package.productionRequireGraph(Package.payloadRoot);
-    const overlap = INTENTIONAL_ROOT_FACADES.filter((name) => graph.rootShims.includes(name));
-    assert.deepEqual(overlap, []);
-    assert.deepEqual(
-        rootJavaScript(),
-        [...graph.rootShims, ...INTENTIONAL_ROOT_FACADES].sort(Package.compareText),
-    );
+    assert.deepEqual(rootJavaScript(), [...graph.rootShims].sort(Package.compareText));
 });
 
 test("the helper needs no root bridge, because no lib/ module imports another", () => {
@@ -58,19 +50,14 @@ test("every maintained root shim has exact role bytes and its same-name target",
         : false,
 }, () => {
     const graph = Package.productionRequireGraph(Package.payloadRoot);
-    for (const [role, basenames] of [
-        ["bridge", graph.rootShims],
-        ["facade", INTENTIONAL_ROOT_FACADES],
-    ]) {
-        for (const basename of basenames) {
-            const shimPath = path.join(Package.payloadRoot, basename);
-            const targetPath = path.join(Package.payloadRoot, "lib", basename);
-            assert.equal(fs.lstatSync(shimPath).isFile(), true, basename);
-            assert.equal(fs.lstatSync(targetPath).isFile(), true, `lib/${basename}`);
-            assert.equal(fs.readFileSync(shimPath, "utf8"), shimSource(basename, role), basename);
-            assert.deepEqual(Package.sourceRequires(fs.readFileSync(shimPath, "utf8"), basename), [
-                `./lib/${basename}`,
-            ]);
-        }
+    for (const basename of graph.rootShims) {
+        const shimPath = path.join(Package.payloadRoot, basename);
+        const targetPath = path.join(Package.payloadRoot, "lib", basename);
+        assert.equal(fs.lstatSync(shimPath).isFile(), true, basename);
+        assert.equal(fs.lstatSync(targetPath).isFile(), true, `lib/${basename}`);
+        assert.equal(fs.readFileSync(shimPath, "utf8"), shimSource(basename), basename);
+        assert.deepEqual(Package.sourceRequires(fs.readFileSync(shimPath, "utf8"), basename), [
+            `./lib/${basename}`,
+        ]);
     }
 });
