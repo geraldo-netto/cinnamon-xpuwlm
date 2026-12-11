@@ -118,6 +118,7 @@ const REQUIRED_MEMBERS = Object.freeze([
     {kind: "an array", name: "devices", accepts: Array.isArray},
     {kind: "an object", name: "metrics", accepts: isRecord},
     {kind: "an array", name: "alerts", accepts: Array.isArray},
+    {kind: "an object", name: "policy", accepts: isRecord},
 ]);
 const REQUIRED_COUNTS = Object.freeze(["queueDepth", "runningProfiles"]);
 
@@ -194,10 +195,7 @@ function isStale(generatedAt, nowMs) {
 function connectedState(document, generatedAt) {
     // A hold is the runtime's own state, not a window's: the service enforces
     // it with or without a client attached, so the panel reads it from the
-    // snapshot rather than inferring it from an empty queue. A runtime that
-    // predates the field publishes no policy at all, which reads as not held —
-    // which is why `policy` is not among the members demanded above.
-    const policy = isRecord(document.policy) ? document.policy : {};
+    // snapshot's required policy rather than inferring it from an empty queue.
     return Object.freeze({
         runtime: "connected",
         detail: "",
@@ -205,7 +203,7 @@ function connectedState(document, generatedAt) {
         queued: document.metrics.queueDepth,
         running: document.metrics.runningProfiles,
         attention: unresolvedAlerts(document.alerts),
-        paused: policy.paused === true,
+        paused: document.policy.paused === true,
         generatedAt,
     });
 }

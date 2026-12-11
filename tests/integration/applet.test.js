@@ -36,6 +36,7 @@ function snapshotDocument(overrides = {}) {
         metrics: {queueDepth: 1, runningProfiles: 0},
         profiles: {},
         alerts: [],
+        policy: {revision: 0, paused: false, profiles: {}},
         ...overrides,
     });
 }

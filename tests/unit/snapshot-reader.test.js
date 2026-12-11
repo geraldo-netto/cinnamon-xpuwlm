@@ -24,6 +24,7 @@ function document(overrides = {}) {
         metrics: {queueDepth: 3, runningProfiles: 1},
         profiles: {},
         alerts: [],
+        policy: {revision: 0, paused: false, profiles: {}},
         ...overrides,
     };
 }
@@ -442,6 +443,7 @@ test("a snapshot larger than any guessed ceiling is still read", () => {
         metrics: {queueDepth: 0, runningProfiles: 0},
         profiles: {},
         alerts: [],
+        policy: {revision: 0, paused: false, profiles: {}},
         padding: "x".repeat(2 * 1024 * 1024),
     });
     const huge = {
@@ -485,18 +487,25 @@ test("the reader takes the hold from the runtime's own policy", () => {
     assert.equal(held.queued, 3);
 });
 
-test("a runtime that publishes no policy is not held", () => {
-    const running = Reader.stateFromDocument({
-        version: 1,
-        generatedAt: 10,
-        devices: [{backend: "gpu", available: true}],
-        metrics: {queueDepth: 0, runningProfiles: 1},
-        alerts: [],
-    }, 10);
+// The schema requires policy, so a document without it is not an older
+// runtime to be read as "not held": it is one this panel cannot judge.
+test("a snapshot that publishes no policy is malformed, and named", () => {
+    const {policy, ...policyless} = document();
+    const missing = Reader.stateFromDocument(policyless, NOW);
 
-    assert.equal(running.paused, false);
+    assert.equal(policy.paused, false);
+    assert.equal(missing.runtime, "malformed");
+    assert.equal(missing.detail, "The runtime snapshot publishes no policy");
+    assert.equal(missing.paused, false);
     assert.equal(Reader.EMPTY_STATE.paused, false);
-    assert.equal(Reader.stateFromDocument(document({policy: "held"}), NOW).paused, false);
+
+    const scalar = Reader.stateFromDocument(document({policy: "held"}), NOW);
+    assert.equal(scalar.runtime, "malformed");
+    assert.equal(scalar.detail, "The runtime snapshot's policy is not an object");
+});
+
+test("only a published true holds the panel", () => {
+    assert.equal(Reader.stateFromDocument(document(), NOW).paused, false);
     assert.equal(
         Reader.stateFromDocument(document({policy: {paused: "yes"}}), NOW).paused,
         false,
