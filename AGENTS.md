@@ -32,6 +32,7 @@ These rules apply to the entire repository.
 - Follow language-native conventions for formatting, static analysis, typing, error handling, resource management, concurrency, security, testing, packaging, and public APIs.
 - Keep architecture proportional to the problem. Add layers and abstractions only when they enforce a concrete domain boundary or maintenance need.
 - Record unavoidable architectural compromises and technical debt in `TODO.md`.
+- Do not add compatibility shims: no deprecated aliases, forwarding or re-export modules, old-name fallbacks, legacy-format readers or migrations, or version branches kept only so old callers, data, or configuration keep working. Change every caller and break the old contract instead.
 
 ## Implementation and fix quality gates
 
