@@ -4,6 +4,7 @@
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
+| XTPU-0288 | open | medium | xs | `npm run test:ci` is red at `test:syntax` before any change: `scripts/validate-artifacts.js:495` still asserts `/^ {2}schedule:$/mu` on `.github/workflows/dependency-audit.yml`, whose `schedule:` trigger commit a096cbd commented out (workflows run only on manual dispatch), so every later stage (coverage, fuzz, visual) never runs. The same stale requirement fails three tests in `tests/unit/validate-artifacts.test.js` ("artifact module validates the shipped tree without import side effects", "workflow validation preserves secure downloads and inert installs", "every workflow in the directory is held to the rules, and an unknown one fails") with `AssertionError ... did not match /^ {2}schedule:$/mu`. Make the validator require `workflow_dispatch` and refuse an active `schedule:`/`push:`/`pull_request:` trigger instead, and update the fixtures in those tests. |
 
 ## Blocked / Deferred
 
