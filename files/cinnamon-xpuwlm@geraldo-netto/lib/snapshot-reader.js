@@ -445,9 +445,9 @@ function readFrom(state, target) {
 
 // The panel reads this file on every tick, and the applet runs on Cinnamon's
 // compositor thread: a blocking read there stalls the whole desktop for as
-// long as the disk takes, and the document has no ceiling — the canonical
-// schema permits 128 plugin telemetry entries, 64 kernel histograms and 256
-// policy profiles, all of which grow with the host. So the bytes arrive from
+// long as the disk takes, and the document has no ceiling — the plugin
+// telemetry list, the kernel histograms and the policy profiles all grow with
+// the host. So the bytes arrive from
 // the asynchronous form and the parse happens on its callback.
 //
 // `deliver` is called exactly once, with a state, whatever happened; the state
