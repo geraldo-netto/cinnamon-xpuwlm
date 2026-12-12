@@ -353,10 +353,31 @@ test("counters outside their bounds are refused, not clamped to zero", () => {
 
 test("only unresolved alerts count as needing review", () => {
     const state = Reader.stateFromDocument(document({
-        alerts: [{id: "a", resolved: false}, {id: "b", resolved: true}, "junk"],
+        alerts: [
+            {id: "a", severity: "warning", resolved: false},
+            {id: "b", severity: "critical", resolved: true},
+            "junk",
+        ],
     }), NOW);
 
     assert.equal(state.attention, 1);
+});
+
+// XTPU-0274: every unresolved alert used to raise attention, so an advisory
+// outranked a hold and a running job alike.
+test("only a warning or a critical alert raises attention; advisories are counted apart", () => {
+    const state = Reader.stateFromDocument(document({
+        alerts: [
+            {id: "w", severity: "warning"},
+            {id: "c", severity: "critical", resolved: false},
+            {id: "a", severity: "advisory"},
+            {id: "a2", severity: "advisory", resolved: false},
+            {id: "a3", severity: "advisory", resolved: true},
+        ],
+    }), NOW);
+
+    assert.deepEqual([state.attention, state.advisories], [2, 2]);
+    assert.deepEqual(Reader.ATTENTION_SEVERITIES, ["warning", "critical"]);
 });
 
 test("a device that is not a record contributes nothing rather than throwing", () => {

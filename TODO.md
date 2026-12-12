@@ -4,7 +4,6 @@
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| XTPU-0274 | open | medium | s | Make `panelModel` severity-aware: `unresolvedAlerts` ignores severity, so advisories currently outrank paused and running states. Raise attention only for unresolved `warning` and `critical` alerts and let an advisory show without displacing the state. The cross-repository question this waited on is settled: OmniTensor acknowledges alerts individually (OMNI-0554, `runtime-resolve-alert`), so an acknowledged alert is resolved and no expiry rule is needed here. |
 | XTPU-0222 | open | low | xs | Verify on the live Cinnamon desktop that the panel icon remains inside panel heights 20, 28, and 40 pixels and redraws after height changes. Automated geometry coverage exists; the visual acceptance needs a running Cinnamon session, which this host has. |
 | XTPU-0127 | open | medium | l | Foreground/person segmentation: select a license-compatible model, freeze a labeled mask corpus and quality thresholds, export a qualified ncnn artifact, and record named-Vulkan accuracy and performance evidence. Nothing external is missing: this host provides suitable AMD Vulkan hardware and the publisher signing identity exists (`xpuwlm.local`, the Ed25519 pair under `~/.local/share/omnitensor/publisher-keys`); what is absent is the model evidence, which is the work. |
 

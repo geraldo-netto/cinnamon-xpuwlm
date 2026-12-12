@@ -248,6 +248,37 @@ test("something waiting for a person outranks a hold that person chose", () => {
     assert.equal(model.status, "attention");
 });
 
+test("an advisory shows without displacing a hold (XTPU-0274)", () => {
+    const model = PanelStatus.panelModel(state({paused: true, queued: 0, advisories: 1}));
+
+    assert.equal(model.status, "paused");
+    assert.equal(model.tooltip, "XPU Workload Manager — paused, 1 advisory");
+});
+
+test("an advisory shows without displacing running work", () => {
+    const model = PanelStatus.panelModel(state({advisories: 2}));
+
+    assert.equal(model.status, "online");
+    assert.equal(model.tooltip, "XPU Workload Manager — online, 1 running, 2 advisories");
+    assert.equal(model.accessibleName, "XPU Workload Manager, online: 1 running, 2 advisories");
+});
+
+test("attention says the advisories beside what needs review", () => {
+    const model = PanelStatus.panelModel(state({attention: 1, advisories: 1}));
+
+    assert.equal(model.status, "attention");
+    assert.equal(model.tooltip, "XPU Workload Manager — 1 item needs review, 1 advisory");
+});
+
+test("the popup's review line names advisories too", () => {
+    const review = (overrides) =>
+        PanelStatus.popupLines(state(overrides)).find((line) => line.label === "Needs review").value;
+
+    assert.equal(review({advisories: 1}), "1 advisory");
+    assert.equal(review({attention: 2, advisories: 3}), "2 items need review, 3 advisories");
+    assert.equal(review({}), "Nothing");
+});
+
 test("a held runtime with no device still reads as detected, not paused", () => {
     const model = PanelStatus.panelModel(state({paused: true, available: false}));
 

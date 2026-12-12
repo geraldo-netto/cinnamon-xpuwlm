@@ -52,7 +52,11 @@ const EMPTY_STATE = Object.freeze({
     reason: "",
     queued: 0,
     running: 0,
+    // Unresolved `warning` and `critical` alerts: the ones that take the panel
+    // over. Advisories are counted apart and shown without displacing the
+    // paused or running state (XTPU-0274).
     attention: 0,
+    advisories: 0,
     paused: false,
     generatedAt: null,
     // The file the state was read from, expanded. Carried by the state rather
@@ -161,8 +165,14 @@ function primaryDevice(devices) {
     return usable.find((device) => device.available === true) || usable[0] || null;
 }
 
-function unresolvedAlerts(alerts) {
-    return alerts.filter((alert) => isRecord(alert) && alert.resolved !== true).length;
+// The severities that ask a person to look now. An advisory is worth seeing
+// but not worth hiding a hold or a running job behind.
+const ATTENTION_SEVERITIES = Object.freeze(["warning", "critical"]);
+
+function unresolvedAlerts(alerts, severities) {
+    return alerts.filter(
+        (alert) => isRecord(alert) && alert.resolved !== true && severities(alert.severity),
+    ).length;
 }
 
 // A runtime word rather than an exception: every failure to read is a state
@@ -208,7 +218,8 @@ function connectedState(document, generatedAt) {
         ...deviceFields(primaryDevice(document.devices)),
         queued: document.metrics.queueDepth,
         running: document.metrics.runningProfiles,
-        attention: unresolvedAlerts(document.alerts),
+        attention: unresolvedAlerts(document.alerts, (severity) => ATTENTION_SEVERITIES.includes(severity)),
+        advisories: unresolvedAlerts(document.alerts, (severity) => severity === "advisory"),
         paused: document.policy.paused === true,
         generatedAt,
     });
@@ -490,6 +501,7 @@ function readSnapshotAsync(environment, filename, clock, deliverState, confirmPu
 }
 
 module.exports = {
+    ATTENTION_SEVERITIES,
     BACKEND_ORDER,
     connectedState,
     deviceFields,

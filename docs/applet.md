@@ -72,6 +72,13 @@ with or without a client attached, so a hold that ended when a window closed
 would not be a hold. It ranks below attention — something waiting for a person
 outranks a hold that person chose — and carries the backlog waiting behind it.
 
+Attention is raised only by unresolved `warning` and `critical` alerts. An
+unresolved `advisory` is said alongside whatever the panel is already showing
+("paused, 1 advisory", "online, 1 running, 2 advisories") and on the popup's
+review line, without displacing the paused or running state. An alert the
+runtime has acknowledged (`runtime-resolve-alert`) is resolved and counts for
+neither.
+
 A status the helper does not recognise draws as unavailable rather than asking
 Cinnamon for an icon file the payload does not ship.
 

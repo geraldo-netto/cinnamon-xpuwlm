@@ -90,6 +90,27 @@ function attentionText(count) {
     return format(plural(count, "%d item needs review", "%d items need review"), count);
 }
 
+function advisoryText(count) {
+    return format(plural(count, "%d advisory", "%d advisories"), count);
+}
+
+// An advisory rides along with whatever the panel is already saying: it is
+// worth seeing, and not worth hiding a hold or a running job behind.
+function withAdvisories(text, state) {
+    return state.advisories > 0 ? format("%s, %s", text, advisoryText(state.advisories)) : text;
+}
+
+function reviewText(state) {
+    const parts = [];
+    if (state.attention > 0) {
+        parts.push(attentionText(state.attention));
+    }
+    if (state.advisories > 0) {
+        parts.push(advisoryText(state.advisories));
+    }
+    return parts.length > 0 ? parts.join(", ") : "Nothing";
+}
+
 function workText(state) {
     if (state.running > 0) {
         return format("%d running", state.running);
@@ -146,19 +167,20 @@ function panelModel(state) {
     if (!state.available) {
         return detectedModel(state);
     }
+    // Only a warning or a critical alert takes the panel over (XTPU-0274).
     if (state.attention > 0) {
-        const review = attentionText(state.attention);
+        const review = reviewText(state);
         return statusModel("attention", review, format("attention: %s", review));
     }
     // Below attention: something waiting for a person outranks a hold the
     // person put there deliberately.
     if (state.paused) {
-        const held = pausedText(state);
+        const held = withAdvisories(pausedText(state), state);
         return statusModel("paused", held, held);
     }
     // Worked out here rather than above the branches: two of the three states
     // below `connected` never read it, and this one is the only one that does.
-    const work = workText(state).toLowerCase();
+    const work = withAdvisories(workText(state).toLowerCase(), state);
     return statusModel("online", format("online, %s", work), format("online: %s", work));
 }
 
@@ -209,7 +231,7 @@ function popupLines(state) {
             // "Needs review: 0 items need review" says the label twice and the
             // number once; nothing to review is worth one word.
             label: "Needs review",
-            value: state.attention > 0 ? attentionText(state.attention) : "Nothing",
+            value: reviewText(state),
         },
     ];
 }
@@ -229,6 +251,7 @@ module.exports = {
     PANEL_STATUSES,
     PRODUCT_NAME,
     RUNTIME_LABELS,
+    advisoryText,
     attentionText,
     backendLabel,
     detectedModel,
