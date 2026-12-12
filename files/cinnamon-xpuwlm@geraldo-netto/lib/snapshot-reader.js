@@ -231,7 +231,21 @@ function versionMismatch(value) {
 // this panel reads, does it carry the members the figures come out of, and is
 // it recent enough to believe. Each answer is a runtime word the panel can
 // draw; the figures are read once all four pass.
-function stateFromDocument(document, nowMs) {
+function boundState(document, generatedAt, confirmPublisher) {
+    if (generatedAt === null || generatedAt < 1) {
+        return failed("malformed", "The runtime publisher timestamp is invalid");
+    }
+    const token = document.publisherInstance;
+    if (typeof token !== "string" || token.length !== 32 || !/^[a-f0-9]+$/u.test(token)) {
+        return failed("malformed", "The runtime publisher identity is invalid");
+    }
+    if (confirmPublisher(token)) {
+        return connectedState(document, generatedAt);
+    }
+    return Object.freeze({...EMPTY_STATE, runtime: "stale", detail: "No matching live publisher", generatedAt});
+}
+
+function stateFromDocument(document, nowMs, confirmPublisher = () => false) {
     if (!isRecord(document)) {
         return failed("malformed", "The runtime snapshot is not an object");
     }
@@ -243,6 +257,9 @@ function stateFromDocument(document, nowMs) {
         return failed("malformed", unreadable);
     }
     const generatedAt = Number.isInteger(document.generatedAt) ? document.generatedAt : null;
+    if ("publisherInstance" in document) {
+        return boundState(document, generatedAt, confirmPublisher);
+    }
     if (isStale(generatedAt, nowMs)) {
         return Object.freeze({
             ...EMPTY_STATE,
@@ -352,7 +369,7 @@ function resolveNow(clock) {
 }
 
 // One document, from bytes to a runtime word.
-function stateFromContents(environment, ok, contents, clock) {
+function stateFromContents(environment, ok, contents, clock, confirmPublisher) {
     if (!ok) {
         return failed("unreadable", "The runtime snapshot could not be read");
     }
@@ -366,7 +383,7 @@ function stateFromContents(environment, ok, contents, clock) {
     } catch (error) {
         return failed("malformed", `The runtime snapshot is not valid JSON: ${error}`);
     }
-    return stateFromDocument(document, resolveNow(clock));
+    return stateFromDocument(document, resolveNow(clock), confirmPublisher);
 }
 
 function stateFromError(environment, error) {
@@ -418,7 +435,7 @@ function deliverOnce(deliver) {
     };
 }
 
-function readSnapshotAsync(environment, filename, clock, deliverState) {
+function readSnapshotAsync(environment, filename, clock, deliverState, confirmPublisher) {
     let target = filename;
     let file;
     const deliver = deliverOnce((state) => deliverState(readFrom(state, target)));
@@ -445,7 +462,7 @@ function readSnapshotAsync(environment, filename, clock, deliverState) {
             let state;
             try {
                 const [ok, contents] = (source || file).load_contents_finish(result);
-                state = stateFromContents(environment, ok, contents, clock);
+                state = stateFromContents(environment, ok, contents, clock, confirmPublisher);
             } catch (error) {
                 state = stateFromError(environment, error);
             }

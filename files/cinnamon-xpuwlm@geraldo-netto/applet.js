@@ -31,6 +31,7 @@ const Util = imports.misc.util;
 
 const PanelIcon = require("./lib/panel-icon.js");
 const PanelStatus = require("./lib/panel-status.js");
+const PublisherWatch = require("./lib/publisher-watch.js");
 const SettingsWindowPlacer = require("./lib/settings-window-placer.js");
 const SnapshotReader = require("./lib/snapshot-reader.js");
 const WindowPlacement = require("./lib/window-placement.js");
@@ -173,6 +174,12 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
         this._environment = overrides.environment || defaultEnvironment();
         this._logger = overrides.logger || defaultLogger();
         this._now = overrides.now || (() => Date.now());
+        this._publisherWatch = PublisherWatch.createWatch(
+            (ready, closed) => PublisherWatch.openWatch(
+                this._environment, XpuwlmLauncher.resolveCommand(this._environment), ready, closed,
+            ),
+            () => this.refresh(), this._now,
+        );
         this._settingsPlacer = overrides.settingsPlacer
             || SettingsWindowPlacer.createSettingsWindowPlacer({
                 logger: this._logger,
@@ -291,6 +298,7 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
             target,
             this._now,
             (state) => this._receiveState(state, target, generation),
+            (token) => this._publisherWatch.confirm(token),
         );
         return true;
     }
@@ -505,6 +513,7 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
         this._reading = false;
         releaseEach(this._logger, [
             ["the refresh timer", () => this._stopTimer()],
+            ["the publisher watch", () => this._publisherWatch.stop()],
             ["the settings-window placer", () => this._settingsPlacer.cancel()],
             ["the icon search path", () => this._releaseIconPath()],
             ["the settings binding", () => this._finalizeSettings()],

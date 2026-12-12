@@ -9,9 +9,8 @@ const Package = require("../../scripts/package-applet.js");
 
 // Cinnamon resolves a nested CommonJS import from the applet root rather than
 // from the importing file's directory, so a module in lib/ that another module
-// in lib/ requires needs a same-name shim at the root. The helper has none:
-// every lib/ module is imported by applet.js alone, and the last bridge went
-// with the translation port. The shims are derived from the require graph
+// in lib/ requires needs a same-name shim at the root. The runtime contract needs this bridge:
+// the snapshot reader imports its generated contract. The shims are derived from the require graph
 // rather than listed, so this gate keeps them exact as the tree shrinks. A
 // root module that only re-exports lib/ for some other caller is not allowed.
 
@@ -38,10 +37,10 @@ test("root shim inventory is exactly the production bridges", () => {
     assert.deepEqual(rootJavaScript(), [...graph.rootShims].sort(Package.compareText));
 });
 
-test("the helper needs no root bridge, because no lib/ module imports another", () => {
+test("the snapshot reader imports its generated contract through the Cinnamon root", () => {
     const graph = Package.productionRequireGraph(Package.payloadRoot);
-    assert.deepEqual([...graph.rootShims], []);
-    assert.deepEqual(rootJavaScript(), []);
+    assert.deepEqual([...graph.rootShims], ["runtime-contract.js"]);
+    assert.deepEqual(rootJavaScript(), ["runtime-contract.js"]);
 });
 
 test("every maintained root shim has exact role bytes and its same-name target", {

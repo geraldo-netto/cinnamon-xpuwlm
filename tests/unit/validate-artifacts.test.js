@@ -390,6 +390,9 @@ test("workflow validation preserves secure downloads and inert installs", (conte
         ],
         ["applet-quality.yml", "npm ci --ignore-scripts", "npm ci"],
         ["dependency-audit.yml", "npm ci --ignore-scripts", "npm ci"],
+        ["dependency-audit.yml", "  # schedule:", "  schedule:"],
+        ["dependency-audit.yml", "  # push:", "  push:"],
+        ["dependency-audit.yml", "  # pull_request:", "  pull_request:"],
         // Not a weakened flag but a dropped stage, which is the other way a
         // workflow stops checking: `test:cjs` runs nowhere else.
         ["applet-quality.yml", "run: npm run test:cjs", "run: echo skipped"],

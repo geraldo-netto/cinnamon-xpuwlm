@@ -752,3 +752,15 @@ test("a read that answers before it returns still delivers exactly one state", (
     assert.equal(delivered.length, 1);
     assert.equal(delivered[0].runtime, "connected");
 });
+
+test("OMNI-0478 verifies the publisher of old and recent snapshots", () => {
+    const id = "a".repeat(32);
+    const old = document({generatedAt: NOW - 3600000, publisherInstance: id});
+    assert.equal(Reader.stateFromDocument(old, NOW, (token) => token === id).runtime, "connected");
+    const invalid = document({publisherInstance: id, generatedAt: null});
+    assert.equal(Reader.stateFromDocument(invalid, NOW, () => true).runtime, "malformed");
+    const fresh = document({publisherInstance: id});
+    assert.equal(Reader.stateFromDocument(fresh, NOW).runtime, "stale");
+    assert.equal(Reader.stateFromDocument(fresh, NOW, () => false).runtime, "stale");
+    assert.equal(Reader.stateFromDocument(document({publisherInstance: null}), NOW).runtime, "malformed");
+});

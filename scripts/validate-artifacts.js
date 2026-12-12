@@ -27,6 +27,7 @@ const PAYLOAD_TOP_LEVEL = Object.freeze([
     "lib",
     "LICENSE",
     "metadata.json",
+    "runtime-contract.js",
     "settings-schema.json",
     "stylesheet.css",
 ]);
@@ -492,7 +493,7 @@ function validateWorkflows({repositoryRoot: targetRepositoryRoot}) {
         ["--yes --no-install-recommends imagemagick librsvg2-bin"],
     );
 
-    assert.match(audit, /^ {2}schedule:$/mu);
+    assert.doesNotMatch(audit, /^ {2}(?:schedule|push|pull_request):/mu);
     assert.match(audit, /^ {2}workflow_dispatch:$/mu);
     assert.match(audit, /run: npm audit --audit-level=low$/mu);
     assert.doesNotMatch(audit, /run: npm test/);
