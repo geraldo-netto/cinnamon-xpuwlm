@@ -35,23 +35,11 @@ const PanelStatus = require("./lib/panel-status.js");
 const PublisherWatch = require("./lib/publisher-watch.js");
 const SettingsWindowPlacer = require("./lib/settings-window-placer.js");
 const SnapshotReader = require("./lib/snapshot-reader.js");
+const SnapshotWatch = require("./lib/snapshot-watch.js");
 const WindowPlacement = require("./lib/window-placement.js");
 const XpuwlmLauncher = require("./lib/xpuwlm-launcher.js");
 
 const UUID = "cinnamon-xpuwlm@geraldo-netto";
-// The shipped default lives in settings-schema.json; this is only the value
-// the applet holds between construction and the first binding, so the two
-// have to agree or the panel refreshes at a rate nothing configured.
-const DEFAULT_REFRESH_SECONDS = 1;
-const MIN_REFRESH_SECONDS = 1;
-const MAX_REFRESH_SECONDS = 60;
-
-function refreshSeconds(requestedSeconds) {
-    if (!Number.isFinite(requestedSeconds)) {
-        return DEFAULT_REFRESH_SECONDS;
-    }
-    return Math.max(MIN_REFRESH_SECONDS, Math.min(MAX_REFRESH_SECONDS, Math.floor(requestedSeconds)));
-}
 
 function defaultEnvironment() {
     return {
@@ -112,6 +100,9 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
         this._orientation = orientation;
         this._destroyed = false;
         this._timer = null;
+        // The period the timer was armed with, so a reading that changes the
+        // cadence re-arms it and one that does not leaves it alone.
+        this._timerSeconds = null;
         this._reading = false;
         this._readGeneration = 0;
         // When the outstanding read was asked for, so a read that never
@@ -179,6 +170,11 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
         this._approvalItem = null;
         this._shownOffer = null;
         this._layout = DesktopLayout.createLayout(overrides.layoutPorts || this._layoutPorts());
+        this._snapshotWatch = overrides.snapshotWatch || SnapshotWatch.createSnapshotWatch(
+            (target, changed) => SnapshotWatch.openSnapshotMonitor(this._environment, target, changed),
+            () => this.refresh(),
+            this._logger,
+        );
         this._publisherWatch = PublisherWatch.createWatch(
             (ready, closed) => PublisherWatch.openWatch(
                 this._environment, XpuwlmLauncher.resolveCommand(this._environment), ready, closed,
@@ -275,9 +271,7 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
 
     _createSettings(metadata, instanceId, overrides) {
         this.settings = createAppletSettings(this, metadata, instanceId, overrides);
-        this._refreshInterval = DEFAULT_REFRESH_SECONDS;
         this._runtimeStatePath = SnapshotReader.RUNTIME_STATE_PATH;
-        this.settings.bind("refresh-interval", "_refreshInterval", () => this._startTimer());
         this.settings.bind("runtime-state-path", "_runtimeStatePath", () => this.refresh());
     }
 
@@ -349,6 +343,7 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
         this._reading = true;
         this._readingSince = this._now();
         this._readingTarget = target;
+        this._snapshotWatch.watch(SnapshotReader.resolvePath(this._environment, target).target);
         // The clock, not a reading of it: the answer is judged for staleness
         // when its bytes arrive, which is not the turn that asked for them.
         SnapshotReader.readSnapshotAsync(
@@ -393,6 +388,9 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
         }
         this._state = state;
         this._render();
+        if (SnapshotReader.pollSeconds(state) !== this._timerSeconds && this._timer !== null) {
+            this._startTimer();
+        }
         return true;
     }
 
@@ -492,8 +490,11 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
         // calling into a destroyed applet once a second for the rest of the
         // session, holding the applet and everything it points at reachable.
         // Returning false is the one way a source can leave without being
-        // asked to.
-        this._timer = Mainloop.timeout_add_seconds(refreshSeconds(this._refreshInterval), () => {
+        // asked to. The period is the runtime's pace, read from the last
+        // snapshot: its loaded publish interval while work is in hand, slower
+        // when idle (XTPU-0218).
+        this._timerSeconds = SnapshotReader.pollSeconds(this._state);
+        this._timer = Mainloop.timeout_add_seconds(this._timerSeconds, () => {
             this.refresh();
             return !this._destroyed;
         });
@@ -572,6 +573,7 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
         this._reading = false;
         releaseEach(this._logger, [
             ["the refresh timer", () => this._stopTimer()],
+            ["the snapshot watch", () => this._snapshotWatch.stop()],
             ["the layout proposal", () => this._layout.sync(null)],
             ["the publisher watch", () => this._publisherWatch.stop()],
             ["the settings-window placer", () => this._settingsPlacer.cancel()],
@@ -647,10 +649,7 @@ if (typeof module !== "undefined") {
         // Re-exported, not re-declared: the icon's rules are one module away,
         // and a caller of the applet should not have to know which.
         DEFAULT_PANEL_ICON_SIZE: PanelIcon.DEFAULT_PANEL_ICON_SIZE,
-        DEFAULT_REFRESH_SECONDS,
-        MAX_REFRESH_SECONDS,
         MIN_PANEL_ICON_SIZE: PanelIcon.MIN_PANEL_ICON_SIZE,
-        MIN_REFRESH_SECONDS,
         UUID,
         XpuWorkloadApplet,
         createAppletSettings,
@@ -658,7 +657,6 @@ if (typeof module !== "undefined") {
         defaultLogger,
         main,
         panelIconSize: PanelIcon.panelIconSize,
-        refreshSeconds,
         settingsInstanceId,
     };
 }

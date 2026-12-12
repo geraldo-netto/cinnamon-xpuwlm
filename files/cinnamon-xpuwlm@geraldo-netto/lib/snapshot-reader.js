@@ -35,6 +35,16 @@ const IDLE_HEARTBEAT_MS = 10000;
 // (XTPU-0273). It was 15 seconds, five past one heartbeat, which a single
 // late publish on a loaded machine could cross.
 const STALE_AFTER_MS = 2 * IDLE_HEARTBEAT_MS;
+// How often the panel reads, at the runtime's own pace (XTPU-0218). It read
+// once a second whatever the runtime was doing, against a service that
+// publishes every two seconds under load and every ten when idle. While the
+// last reading had work in hand it reads at OmniTensor's
+// `service.PUBLISH_INTERVAL_S` (a contract test holds this to it); otherwise
+// four times per stale margin, so a stopped runtime is reported within a
+// quarter of the margin of turning stale. New work on an idle desk is not
+// left to this timer: `snapshot-watch.js` reads it when the file lands.
+const LOADED_PUBLISH_SECONDS = 2;
+const IDLE_POLL_SECONDS = STALE_AFTER_MS / 4 / 1000;
 // The one contract number the panel does check. The canonical schema pins
 // `version` to 1, and the deployment order is reader before writer, so a
 // document announcing anything else is a runtime this panel is too old to
@@ -190,6 +200,11 @@ function deviceFields(device) {
         backend: typeof device.backend === "string" ? device.backend : null,
         reason: typeof device.reason === "string" ? device.reason : "",
     };
+}
+
+function pollSeconds(state) {
+    const busy = state.runtime === "connected" && (state.running > 0 || state.queued > 0);
+    return busy ? LOADED_PUBLISH_SECONDS : IDLE_POLL_SECONDS;
 }
 
 function isStale(generatedAt, nowMs) {
@@ -507,6 +522,8 @@ module.exports = {
     deviceFields,
     EMPTY_STATE,
     IDLE_HEARTBEAT_MS,
+    IDLE_POLL_SECONDS,
+    LOADED_PUBLISH_SECONDS,
     MAX_SNAPSHOT_BYTES,
     READ_REFUSALS,
     REQUIRED_COUNTS,
@@ -517,6 +534,7 @@ module.exports = {
     UNRESOLVED_PATH_DETAIL,
     expandHome,
     matchesCode,
+    pollSeconds,
     primaryDevice,
     readFrom,
     readSnapshotAsync,

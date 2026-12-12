@@ -175,12 +175,6 @@ function appletUuid(source) {
     return match[1];
 }
 
-function appletConstant(source, name) {
-    const match = new RegExp(`^const ${name} = (\\d+);$`, "mu").exec(source);
-    assert.ok(match, `applet.js no longer declares ${name}`);
-    return Number(match[1]);
-}
-
 function boundSettingsKeys(source) {
     const keys = [...source.matchAll(/this\.settings\.bind\(\s*"([^"]+)"/gu)]
         .map((match) => match[1]);
@@ -210,10 +204,9 @@ function validateSettingsAgreement({appletRoot: targetAppletRoot}) {
         require(path.join(targetAppletRoot, "lib/snapshot-reader.js")).RUNTIME_STATE_PATH,
     );
 
-    const refresh = settings["refresh-interval"];
-    assert.equal(refresh.min, appletConstant(source, "MIN_REFRESH_SECONDS"));
-    assert.equal(refresh.max, appletConstant(source, "MAX_REFRESH_SECONDS"));
-    assert.equal(refresh.default, appletConstant(source, "DEFAULT_REFRESH_SECONDS"));
+    // The panel's cadence follows the runtime's publishing (XTPU-0218); a
+    // shipped interval control would be a setting nothing reads.
+    assert.equal(Object.hasOwn(settings, "refresh-interval"), false);
 
     const bound = new Set(boundSettingsKeys(source));
     for (const key of bound) {

@@ -13,7 +13,6 @@ const {
 } = require("../helpers/fakes.js");
 
 const DEFAULTS = {
-    "refresh-interval": 2,
     "runtime-state-path": "~/.local/state/xpu-workload-manager/state.json",
 };
 
@@ -309,6 +308,25 @@ global.imports = {
 };
 
 const AppletModule = require("../../files/cinnamon-xpuwlm@geraldo-netto/applet.js");
+const SnapshotReaderModule = require("../../files/cinnamon-xpuwlm@geraldo-netto/lib/snapshot-reader.js");
+
+// The snapshot's directory watch, as the applet uses it: the paths it was
+// pointed at, and a way to deliver the file event the runtime's publish makes.
+function recordingWatch() {
+    const watch = {
+        watched: [],
+        stopped: 0,
+        watch(target) {
+            if (watch.watched.at(-1) !== target) {
+                watch.watched.push(target);
+            }
+        },
+        stop() {
+            watch.stopped += 1;
+        },
+    };
+    return watch;
+}
 
 function build(overrides = {}) {
     return new AppletModule.XpuWorkloadApplet(
@@ -316,7 +334,7 @@ function build(overrides = {}) {
         "top",
         28,
         "instance-1",
-        {now: () => NOW, ...overrides},
+        {now: () => NOW, snapshotWatch: recordingWatch(), ...overrides},
     );
 }
 
@@ -442,7 +460,9 @@ test("a client that cannot be started is reported rather than silently missing",
     applet.on_applet_removed_from_panel();
 });
 
-test("the refresh timer runs on the bound interval and stops with the applet", () => {
+test("with work queued the timer runs at the runtime's loaded pace and stops with the applet", () => {
+    snapshotError = null;
+    snapshotContents = snapshotDocument();
     const before = timers.size;
     const applet = build();
     assert.equal(timers.size, before + 1);
@@ -455,10 +475,52 @@ test("the refresh timer runs on the bound interval and stops with the applet", (
     assert.equal(timers.size, before);
 });
 
-test("a refresh interval outside the supported range is clamped, not obeyed", () => {
-    assert.equal(AppletModule.refreshSeconds(0), AppletModule.MIN_REFRESH_SECONDS);
-    assert.equal(AppletModule.refreshSeconds(9999), AppletModule.MAX_REFRESH_SECONDS);
-    assert.equal(AppletModule.refreshSeconds("soon"), AppletModule.DEFAULT_REFRESH_SECONDS);
+// XTPU-0218: the panel read once a second whatever the runtime was doing.
+test("an idle desk is polled more slowly, well inside the stale margin", () => {
+    snapshotError = null;
+    snapshotContents = snapshotDocument({metrics: {queueDepth: 0, runningProfiles: 0}});
+    const applet = build();
+    const timer = [...timers.values()].at(-1);
+
+    assert.equal(timer.seconds, 5);
+    assert.ok(timer.seconds * 1000 * 4 <= SnapshotReaderModule.STALE_AFTER_MS);
+    applet.on_applet_removed_from_panel();
+});
+
+test("work arriving on an idle desk re-arms the timer at the loaded pace, and back", () => {
+    snapshotError = null;
+    snapshotContents = snapshotDocument({metrics: {queueDepth: 0, runningProfiles: 0}});
+    const applet = build();
+    const idle = [...timers.keys()].at(-1);
+
+    snapshotContents = snapshotDocument({metrics: {queueDepth: 0, runningProfiles: 1}});
+    applet.refresh();
+    const busyId = [...timers.keys()].at(-1);
+    assert.equal(timers.has(idle), false, "the idle timer was replaced, not doubled");
+    assert.equal(timers.get(busyId).seconds, 2);
+
+    applet.refresh();
+    assert.equal([...timers.keys()].at(-1), busyId, "an unchanged pace leaves the timer alone");
+
+    snapshotContents = snapshotDocument({metrics: {queueDepth: 0, runningProfiles: 0}});
+    applet.refresh();
+    assert.equal(timers.get([...timers.keys()].at(-1)).seconds, 5);
+    applet.on_applet_removed_from_panel();
+});
+
+test("the snapshot's directory is watched at the path read, and released with the applet", () => {
+    snapshotError = null;
+    snapshotContents = snapshotDocument();
+    const watch = recordingWatch();
+    const applet = build({snapshotWatch: watch});
+
+    assert.deepEqual(watch.watched, ["/home/tester/.local/state/xpu-workload-manager/state.json"]);
+    applet._runtimeStatePath = "/run/other/state.json";
+    applet.refresh();
+    assert.deepEqual(watch.watched.at(-1), "/run/other/state.json");
+
+    applet.on_applet_removed_from_panel();
+    assert.equal(watch.stopped, 1);
 });
 
 test("an applet in a short panel sizes its icon to the panel it was given", () => {
@@ -596,7 +658,7 @@ test("an overridden settings object is used instead of building one", () => {
     const applet = build({settings});
 
     assert.equal(applet.settings, settings);
-    assert.deepEqual(bound, ["refresh-interval", "runtime-state-path"]);
+    assert.deepEqual(bound, ["runtime-state-path"]);
     assert.deepEqual(settingsConstructions, []);
     applet.on_applet_removed_from_panel();
 });

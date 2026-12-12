@@ -92,3 +92,16 @@ test("the idle heartbeat the stale margin is built on is the runtime's own (XTPU
     );
     assert.equal(SnapshotReader.IDLE_HEARTBEAT_MS, Number(seconds) * 1000);
 });
+
+test("the loaded pace the panel polls at is the runtime's own publish interval (XTPU-0218)", (t) => {
+    if (service.resolve("src/omnitensor/service.py") === null) {
+        t.skip(service.skipReason);
+        return;
+    }
+    const Reader = require("../../files/cinnamon-xpuwlm@geraldo-netto/lib/snapshot-reader.js");
+    const source = readText(service.root, "src/omnitensor/service.py");
+    const match = /^PUBLISH_INTERVAL_S = (?<seconds>[0-9.]+)$/mu.exec(source);
+
+    assert.notEqual(match, null, "service.py no longer declares PUBLISH_INTERVAL_S");
+    assert.equal(Reader.LOADED_PUBLISH_SECONDS, Number(match.groups.seconds));
+});

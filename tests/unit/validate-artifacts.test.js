@@ -223,16 +223,16 @@ test("settings validation pins the settings default to the reader's own path", (
     assert.throws(() => Artifacts.validateSettingsAgreement(roots));
 });
 
-test("settings validation pins the slider's bounds to the applet's clamp", (context) => {
-    // A maximum above the clamp is a slider that stops having an effect
-    // partway along, and reports nothing while it does.
+test("settings validation refuses a refresh interval control (XTPU-0218)", (context) => {
+    // The panel's cadence follows the runtime's publishing; an interval
+    // control would move while the panel went on at the runtime's pace.
     const roots = copiedRepository(context);
     const settingsPath = path.join(roots.appletRoot, "settings-schema.json");
     const settings = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
-    settings["refresh-interval"].max = 600;
+    settings["refresh-interval"] = {type: "scale", default: 1, min: 1, max: 60, step: 1};
     fs.writeFileSync(settingsPath, JSON.stringify(settings));
 
-    assert.throws(() => Artifacts.validateSettingsAgreement(roots));
+    assert.throws(() => Artifacts.validateSettingsAgreement(roots), /refresh-interval|false/u);
 });
 
 test("settings validation refuses a key the applet binds but the schema drops", (context) => {
@@ -275,7 +275,7 @@ test("the bound keys are read from the applet rather than written out again", (c
 
     assert.deepEqual(
         Artifacts.boundSettingsKeys(source),
-        ["refresh-interval", "runtime-state-path"],
+        ["runtime-state-path"],
     );
 });
 
@@ -323,7 +323,7 @@ test("layout validation refuses a page, section or key that does not resolve", (
     assert.equal(Artifacts.validateSettingsLayout(roots), true);
 
     const settings = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
-    settings.layout["polling-section"].keys = ["refresh-rate"];
+    settings.layout["runtime-section"].keys = ["refresh-rate"];
     fs.writeFileSync(settingsPath, JSON.stringify(settings));
     assert.throws(
         () => Artifacts.validateSettingsLayout(roots),

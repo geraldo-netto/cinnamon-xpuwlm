@@ -23,6 +23,7 @@ const HELPER_MODULES = Object.freeze([
     "lib/runtime-contract.js",
     "lib/settings-window-placer.js",
     "lib/snapshot-reader.js",
+    "lib/snapshot-watch.js",
     "lib/window-placement.js",
     "lib/xpuwlm-launcher.js",
 ]);

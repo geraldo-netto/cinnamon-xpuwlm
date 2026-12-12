@@ -84,8 +84,14 @@ Cinnamon for an icon file the payload does not ship.
 
 ## Reading the runtime
 
-The snapshot is read on a timer — once a second by default, bounded to between
-one and sixty seconds — from the path in settings. Each outcome is a state the
+The snapshot is read from the path in settings at the runtime's own pace:
+every two seconds — the service's publish interval under load — while the last
+reading had work running or queued, and every five seconds otherwise, four
+times inside the 20-second stale margin. The snapshot's directory is also
+watched, so a publish is read as soon as the runtime renames it into place and
+a job started on an idle desk appears without waiting for the slower timer;
+the timer remains the staleness check, since a runtime that stops publishing
+makes no file event. There is no interval setting. Each outcome is a state the
 panel draws rather than an error it swallows:
 
 | State | What it means |
