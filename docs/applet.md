@@ -83,9 +83,9 @@ panel draws rather than an error it swallows:
 
 | State | What it means |
 | --- | --- |
-| `connected` | The runtime published recently; the panel shows its figures. |
+| `connected` | The snapshot's publisher answered on the control socket. A snapshot without an identity uses the 15-second age check. |
 | `absent` | No snapshot file: the runtime is not running. |
-| `stale` | Published more than fifteen seconds ago; the runtime stopped. |
+| `stale` | The publisher failed to confirm its identity, or a snapshot without an identity exceeded 15 seconds. |
 | `malformed` | Not JSON, not an object, not snapshot version 1, or missing a member the panel's figures come from — `devices`, `metrics`, `alerts`, and the two counts inside `metrics`, all of which the canonical schema requires. The line names the member. A snapshot is read whatever size it has grown to. |
 | `unreadable` | The file exists but could not be read, or the read the panel asked for has not answered for longer than the staleness window — a stalled mount does not stop the panel, it is reported. The four refusals a desk actually meets are said in words — permission denied, and a path that names a directory, runs through a file, or loops through symbolic links — and a path that starts with neither `/` nor `~/` is refused as unresolvable rather than looked for in Cinnamon's working directory. Anything else keeps the platform's own error. |
 
@@ -94,6 +94,19 @@ figure is refused rather than drawn as an idle desk. A snapshot with no
 `metrics`, or with a `queueDepth` the writer renamed or started quoting, used
 to read as "online, ready" with nothing queued and nothing to review — the
 same picture the version check exists to keep off the panel.
+
+### Desktop layout proposals
+
+A live, enabled `desktop-context` workload with a serving model exposes
+**Suggest layout for focused window**. The client sends a single-use token to
+the workload. Cinnamon retains the actual window object locally. The returned
+suggestion presents a separate **Apply suggestion** menu item. Dismissing a
+suggestion, changing focus, losing the publisher or removing the applet revokes
+that approval. A fresh request needs a fresh approval.
+
+The available actions are keep, tile left, tile right, maximize and move to
+the next existing workspace. The shipped workload is disabled and has no
+qualified model, so this menu normally stays hidden.
 
 ### The one file the two sides share
 

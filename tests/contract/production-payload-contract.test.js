@@ -16,6 +16,7 @@ const PanelStatus = require("../../files/cinnamon-xpuwlm@geraldo-netto/lib/panel
 // here. Adding a file to lib/ without wiring it now fails.
 const HELPER_MODULES = Object.freeze([
     "applet.js",
+    "lib/desktop-layout.js",
     "lib/panel-icon.js",
     "lib/panel-status.js",
     "lib/publisher-watch.js",

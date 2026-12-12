@@ -25,19 +25,8 @@ const RuntimeContract = require("./runtime-contract.js");
 // would report a working runtime as absent — the failure the panel exists to
 // tell apart from a real one.
 const MAX_SNAPSHOT_BYTES = null;
-// Measured against the heartbeat, not against the busy cadence: the service
-// publishes every two seconds under load and backs off to ten when idle, so a
-// perfectly healthy idle desk can be a full ten seconds old at any moment.
-// Measured on the live desk rather than reasoned from the service's constants:
-// consecutive `generatedAt` values ten seconds and eighteen milliseconds apart,
-// and a snapshot read at just under nine seconds old with the runtime serving
-// two GPUs. Fifteen seconds is one and a half of those intervals — long enough
-// that a working runtime is never reported stale, short enough that a stopped
-// one is named quickly. Shortening it towards the two-second figure would
-// report every idle desk as stale.
-//
-// What the margin therefore is: five seconds, not the ten the arithmetic used
-// to claim by halving the idle interval. XTPU-0273 asks whether five is enough.
+// The age fallback applies only to documents without a publisher identity.
+// Bound documents are current while the matching invocation answers.
 const STALE_AFTER_MS = 15000;
 // The one contract number the panel does check. The canonical schema pins
 // `version` to 1, and the deployment order is reader before writer, so a
@@ -231,6 +220,16 @@ function versionMismatch(value) {
 // this panel reads, does it carry the members the figures come out of, and is
 // it recent enough to believe. Each answer is a runtime word the panel can
 // draw; the figures are read once all four pass.
+function connectedLayoutState(document, generatedAt, token) {
+    const state = connectedState(document, generatedAt);
+    const profile = document.profiles?.["desktop-context"];
+    const policy = document.policy.profiles?.["desktop-context"];
+    if (!state.paused && profile?.reason === "serving" && policy?.enabled === true) {
+        return Object.freeze({...state, layoutPublisher: token});
+    }
+    return state;
+}
+
 function boundState(document, generatedAt, confirmPublisher) {
     if (generatedAt === null || generatedAt < 1) {
         return failed("malformed", "The runtime publisher timestamp is invalid");
@@ -240,7 +239,7 @@ function boundState(document, generatedAt, confirmPublisher) {
         return failed("malformed", "The runtime publisher identity is invalid");
     }
     if (confirmPublisher(token)) {
-        return connectedState(document, generatedAt);
+        return connectedLayoutState(document, generatedAt, token);
     }
     return Object.freeze({...EMPTY_STATE, runtime: "stale", detail: "No matching live publisher", generatedAt});
 }

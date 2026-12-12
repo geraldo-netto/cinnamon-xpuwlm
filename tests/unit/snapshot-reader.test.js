@@ -764,3 +764,24 @@ test("OMNI-0478 verifies the publisher of old and recent snapshots", () => {
     assert.equal(Reader.stateFromDocument(fresh, NOW, () => false).runtime, "stale");
     assert.equal(Reader.stateFromDocument(document({publisherInstance: null}), NOW).runtime, "malformed");
 });
+
+
+test("only a live, enabled, serving desktop profile offers layout proposals", () => {
+    const identity = "ab".repeat(16);
+    for (const live of [false, true]) {
+        for (const enabled of [false, true]) {
+            for (const reason of ["serving", "consent-missing", "no-model"]) {
+                for (const paused of [false, true]) {
+                    const snapshot = document({
+                        publisherInstance: identity,
+                        profiles: {"desktop-context": {reason}},
+                        policy: {paused, profiles: {"desktop-context": {enabled}}},
+                    });
+                    const state = Reader.stateFromDocument(snapshot, NOW, () => live);
+                    const allowed = live && enabled && reason === "serving" && !paused;
+                    assert.equal(state.layoutPublisher, allowed ? identity : undefined);
+                }
+            }
+        }
+    }
+});

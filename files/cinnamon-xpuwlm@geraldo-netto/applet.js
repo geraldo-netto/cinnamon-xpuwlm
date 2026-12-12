@@ -29,6 +29,7 @@ const St = imports.gi.St;
 const Tooltips = imports.ui.tooltips;
 const Util = imports.misc.util;
 
+const DesktopLayout = require("./lib/desktop-layout.js");
 const PanelIcon = require("./lib/panel-icon.js");
 const PanelStatus = require("./lib/panel-status.js");
 const PublisherWatch = require("./lib/publisher-watch.js");
@@ -174,6 +175,10 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
         this._environment = overrides.environment || defaultEnvironment();
         this._logger = overrides.logger || defaultLogger();
         this._now = overrides.now || (() => Date.now());
+        this._layoutItem = null;
+        this._approvalItem = null;
+        this._shownOffer = null;
+        this._layout = DesktopLayout.createLayout(overrides.layoutPorts || this._layoutPorts());
         this._publisherWatch = PublisherWatch.createWatch(
             (ready, closed) => PublisherWatch.openWatch(
                 this._environment, XpuwlmLauncher.resolveCommand(this._environment), ready, closed,
@@ -190,6 +195,59 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
             (commandLine) => Util.spawnCommandLineAsync(commandLine),
             this._logger,
         );
+    }
+
+    _layoutPorts() {
+        return {
+            focused: () => global.display.get_focus_window(),
+            token: () => GLib.uuid_string_random().replace(/-/gu, ""),
+            watch: (fn) => {
+                const display = global.display;
+                const id = display.connect("notify::focus-window", fn);
+                return () => display.disconnect(id);
+            },
+            request: (token, done) => DesktopLayout.requestProposal(
+                this._environment, XpuwlmLauncher.resolveCommand(this._environment), token, done,
+            ),
+            apply: (window, action) => DesktopLayout.applyLayout(
+                window, action, global.display, global.workspace_manager, imports.gi.Meta,
+            ),
+            changed: () => this._drawLayoutItem(),
+            report: (message) => Main.notify("Desktop layout", message),
+        };
+    }
+
+    _drawLayoutItem() {
+        if (this._destroyed) {
+            return;
+        }
+        this._drawApproval(this._layout.offer());
+        const label = this._layout.label();
+        if (label && !this._layoutItem) {
+            this._layoutItem = new PopupMenu.PopupMenuItem(label);
+            this._layoutItem.connect("activate", () => this._layout.activate());
+            this.menu.addMenuItem(this._layoutItem);
+        }
+        if (this._layoutItem) {
+            this._layoutItem.actor.visible = Boolean(label);
+            if (label) {
+                this._layoutItem.label.set_text(label);
+            }
+        }
+    }
+
+    _drawApproval(offer) {
+        if (offer === this._shownOffer) {
+            return;
+        }
+        this._approvalItem?.destroy();
+        this._shownOffer = offer;
+        this._approvalItem = null;
+        if (offer) {
+            this._approvalItem = new PopupMenu.PopupMenuItem(offer.label);
+            this._approvalItem.connect("activate", offer.confirm);
+            this.menu.addMenuItem(this._approvalItem);
+        }
     }
 
     _construct(metadata, instanceId, overrides) {
@@ -346,6 +404,7 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
         if (this._destroyed) {
             return false;
         }
+        this._layout.sync(this._state.layoutPublisher || null);
         const model = PanelStatus.panelModel(this._state);
         this._setPanelIcon(model.status);
         // No text in the panel. The icon carries the status — five distinct
@@ -513,6 +572,7 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
         this._reading = false;
         releaseEach(this._logger, [
             ["the refresh timer", () => this._stopTimer()],
+            ["the layout proposal", () => this._layout.sync(null)],
             ["the publisher watch", () => this._publisherWatch.stop()],
             ["the settings-window placer", () => this._settingsPlacer.cancel()],
             ["the icon search path", () => this._releaseIconPath()],
@@ -543,6 +603,9 @@ class XpuWorkloadApplet extends Applet.TextIconApplet {
             ["the popup menu", () => this._destroyMenu()],
             ["the tooltip", () => this._destroyTooltip()],
         ]);
+        this._shownOffer = null;
+        this._approvalItem = null;
+        this._layoutItem = null;
         this.menu = null;
         this.menuManager = null;
         this._tooltip = null;

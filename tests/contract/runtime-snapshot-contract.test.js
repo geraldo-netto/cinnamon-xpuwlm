@@ -16,7 +16,7 @@ const {omnitensorRepository} = require("../helpers/sibling-repository.js");
 //
 // So the fields the reader consumes are pinned against the canonical schema,
 // the backend order against the runtime's own routing hierarchy, and the
-// staleness window against the heartbeat the service actually publishes at.
+// publisher identity against the service capabilities contract.
 // Same skip-when-absent rule as the path gate: the sibling checkout is not a
 // dependency, and an unavailable half is reported as unavailable, never as
 // passing.
@@ -45,6 +45,9 @@ const SCHEMA_PATH = "schemas/runtime-snapshot.schema.json";
 const CONSUMED_FIELDS = [
     ["properties", "version"],
     ["properties", "generatedAt"],
+    ["properties", "publisherInstance"],
+    ["properties", "profiles", "additionalProperties", "properties", "reason"],
+    ["properties", "policy", "properties", "profiles", "additionalProperties", "properties", "enabled"],
     ["properties", "devices", "items", "properties", "backend"],
     ["properties", "devices", "items", "properties", "available"],
     ["properties", "devices", "items", "properties", "reason"],
@@ -163,42 +166,27 @@ test("the panel's backend order is the runtime's routing hierarchy", (t) => {
     );
 });
 
-// XTPU-0214: the staleness window is measured against the heartbeat, not
-// against the busy publish cadence. An idle runtime publishes nothing but a
-// proof of life, so any window shorter than one heartbeat reports every idle
-// desk as stale, and one longer than two hides a runtime that has stopped for
-// a full extra beat.
-test("the staleness window is between one and two service heartbeats", (t) => {
-    const sources = omnitensor.readSources("src/omnitensor", ".py");
-    if (sources === null) {
+// OMNI-0478. The active service publishes on change. Its authenticated reply
+// and its snapshot must describe the same invocation, including at the age boundary.
+test("only the originating live peer confirms a bound snapshot of any age", (t) => {
+    const snapshot = readServiceJson(SCHEMA_PATH);
+    const capabilities = readServiceJson("schemas/runtime-capabilities.schema.json");
+    if (snapshot === null || capabilities === null) {
         t.skip(SKIP_REASON);
         return;
     }
-    // Wherever the service declares it. Pinning `service.py` made a re-export
-    // look like a deletion: the constant moved into `publish_loop.py`, the
-    // number did not change, and this gate reported a broken contract.
-    const declared = new Set(sources.flatMap((source) => [
-        ...source.matchAll(/^SNAPSHOT_HEARTBEAT_INTERVAL_S = (?<seconds>\d+(?:\.\d+)?)$/gmu),
-    ].map((match) => Number(match.groups.seconds))));
-    assert.equal(
-        declared.size,
-        1,
-        "the service declares "
-        + (declared.size === 0
-            ? "no SNAPSHOT_HEARTBEAT_INTERVAL_S at all"
-            : `${declared.size} different heartbeats: ${[...declared].join(", ")}`),
-    );
-    const heartbeatMs = [...declared][0] * 1000;
-    assert.ok(
-        SnapshotReader.STALE_AFTER_MS > heartbeatMs,
-        `${SnapshotReader.STALE_AFTER_MS} ms is shorter than the ${heartbeatMs} ms heartbeat: `
-        + "an idle runtime would be reported stale",
-    );
-    assert.ok(
-        SnapshotReader.STALE_AFTER_MS <= 2 * heartbeatMs,
-        `${SnapshotReader.STALE_AFTER_MS} ms is more than two ${heartbeatMs} ms heartbeats: `
-        + "a stopped runtime is named a beat later than it needs to be",
-    );
+    const token = "bc".repeat(16);
+    for (const schema of [snapshot, capabilities]) {
+        assert.match(token, new RegExp(schema.properties.publisherInstance.pattern, "u"));
+    }
+    const input = {
+        version: 1, generatedAt: 1, publisherInstance: token, devices: [], profiles: {},
+        metrics: {queueDepth: 0, runningProfiles: 0}, alerts: [], policy: {paused: false},
+    };
+    for (const now of [1, 15001, 86400001]) {
+        assert.equal(SnapshotReader.stateFromDocument(input, now, (id) => id === token).runtime, "connected");
+        assert.equal(SnapshotReader.stateFromDocument(input, now, () => false).runtime, "stale");
+    }
 });
 
 // The runtime removed every ceiling on what a person is told back

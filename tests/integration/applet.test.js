@@ -117,6 +117,8 @@ class FakeMenuItem {
         return id;
     }
 
+    destroy() { this.signals.clear(); this.actor.visible = false; }
+
     activate() {
         for (const entry of this.signals.values()) {
             if (entry.signal === "activate") {
@@ -1194,4 +1196,66 @@ test("a refresh source that outlives teardown retires itself", () => {
     applet.on_applet_removed_from_panel();
 
     assert.equal(callback(), false, "a destroyed applet's timer must not be re-armed");
+});
+
+
+test("a layout proposal needs a second menu activation for the same window", () => {
+    const token = "ac".repeat(16);
+    let finish;
+    let applied = 0;
+    const target = {can_maximize: () => true, maximize() { applied += 1; }};
+    const gio = global.imports.gi.Gio;
+    const child = {
+        communicate_utf8_async: (_input, _cancel, callback) => { finish = callback; },
+        communicate_utf8_finish: () => [true, JSON.stringify({version: 1, contextToken: token, suggestion: "maximize"})],
+        get_successful: () => true,
+    };
+    const previous = {...gio};
+    const display = global.display;
+    const glib = global.imports.gi.GLib;
+    const oldToken = glib.uuid_string_random;
+    glib.uuid_string_random = () => token;
+    global.display = Object.assign(new FakeDisplay(), {get_focus_window: () => target});
+    global.imports.gi.Meta = {MaximizeFlags: {BOTH: 3}};
+    Object.assign(gio, {Subprocess: {new: () => child}, SubprocessFlags: {STDOUT_PIPE: 4}});
+    snapshotContents = snapshotDocument();
+    const applet = build();
+    try {
+        applet._state = {...applet._state, layoutPublisher: "c".repeat(32)};
+        applet._render();
+        const item = applet.menu.items.at(-1);
+        item.activate();
+        assert.equal(item.label.text, "Cancel layout request");
+        finish(child, {});
+        assert.equal(item.label.text, "Dismiss layout suggestion");
+        const approval = applet.menu.items.at(-1);
+        assert.equal(approval.label.text, "Apply suggestion: Maximize");
+        assert.equal(applied, 0);
+        approval.activate();
+        assert.equal(applied, 1);
+        global.display.get_focus_window = () => null;
+        item.activate();
+        assert.equal(notifications.at(-1).summary, "Desktop layout");
+        assert.match(notifications.at(-1).body, /Focus a window/u);
+        applet._layout.sync(null);
+        assert.equal(item.actor.visible, false);
+        global.display.get_focus_window = () => target;
+        applet._layout.sync("next");
+        item.activate();
+        finish(child, {});
+        const old = applet._approvalItem;
+        applet.on_applet_removed_from_panel();
+        assert.equal(applet._shownOffer, null);
+        assert.equal(applet._approvalItem, null);
+        old.activate();
+        assert.equal(applied, 1);
+    } finally {
+        applet.on_applet_removed_from_panel();
+        delete gio.Subprocess;
+        delete gio.SubprocessFlags;
+        Object.assign(gio, previous);
+        glib.uuid_string_random = oldToken;
+        global.display = display;
+        delete global.imports.gi.Meta;
+    }
 });
