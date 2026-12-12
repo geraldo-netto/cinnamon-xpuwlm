@@ -393,6 +393,9 @@ test("workflow validation preserves secure downloads and inert installs", (conte
         ["dependency-audit.yml", "  # schedule:", "  schedule:"],
         ["dependency-audit.yml", "  # push:", "  push:"],
         ["dependency-audit.yml", "  # pull_request:", "  pull_request:"],
+        ["applet-quality.yml", "  # push:", "  push:"],
+        ["applet-quality.yml", "  # pull_request:", "  pull_request:"],
+        ["applet-quality.yml", "  workflow_dispatch:", "  # workflow_dispatch:"],
         // Not a weakened flag but a dropped stage, which is the other way a
         // workflow stops checking: `test:cjs` runs nowhere else.
         ["applet-quality.yml", "run: npm run test:cjs", "run: echo skipped"],
@@ -591,6 +594,10 @@ test("every workflow in the directory is held to the rules, and an unknown one f
 
 test("the shared workflow rules refuse an escape hatch, a float and a bare fetch", () => {
     const sound = [
+        "on:",
+        "  workflow_dispatch:",
+        "  # schedule:",
+        "  #   - cron: \"17 6 * * *\"",
         "permissions:",
         "  contents: read",
         "jobs:",
@@ -630,6 +637,52 @@ test("the shared workflow rules refuse an escape hatch, a float and a bare fetch
             "  contents: write",
         )),
         /does not drop write permissions/u,
+    );
+});
+
+test("a workflow runs only when a maintainer starts it", () => {
+    const sound = [
+        "on:",
+        "  workflow_dispatch:",
+        "  # push:",
+        "permissions:",
+        "  contents: read",
+        "jobs:",
+        "  build:",
+        "    steps:",
+        "      - run: npm ci --ignore-scripts",
+        "",
+    ].join("\n");
+    assert.equal(Artifacts.validateWorkflowCommon("manual.yml", sound), true);
+
+    for (const trigger of [
+        "  schedule:\n    - cron: \"17 6 * * *\"",
+        "  push:",
+        "  pull_request:\n    paths:\n      - package.json",
+        "  workflow_run:",
+    ]) {
+        assert.throws(
+            () => Artifacts.validateWorkflowCommon(
+                "automatic.yml",
+                sound.replace("  # push:", trigger),
+            ),
+            /must run only on manual dispatch/u,
+            trigger,
+        );
+    }
+    assert.throws(
+        () => Artifacts.validateWorkflowCommon(
+            "undispatched.yml",
+            sound.replace("  workflow_dispatch:", "  # workflow_dispatch:"),
+        ),
+        /must run only on manual dispatch/u,
+    );
+    assert.throws(
+        () => Artifacts.validateWorkflowCommon(
+            "triggerless.yml",
+            sound.replace("on:\n  workflow_dispatch:\n  # push:\n", ""),
+        ),
+        /must run only on manual dispatch/u,
     );
 });
 

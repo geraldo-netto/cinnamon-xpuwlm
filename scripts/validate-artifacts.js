@@ -412,7 +412,37 @@ function workflowLines(source) {
     return String(source).split("\n").filter((line) => !/^\s*#/u.test(line));
 }
 
+// Every workflow runs only when a maintainer starts it (a096cbd): its `on:`
+// block names `workflow_dispatch` and nothing else that is not commented out.
+// This used to be asserted of one file and the other way round — the audit had
+// to keep its `schedule:` — so the gate went red the day the triggers were
+// switched off, and a push trigger restored in the quality workflow would
+// have passed unseen.
+function workflowTriggers(source) {
+    const lines = workflowLines(source);
+    const start = lines.findIndex((line) => /^on:\s*$/u.test(line));
+    if (start === -1) {
+        return [];
+    }
+    const triggers = [];
+    for (const line of lines.slice(start + 1)) {
+        if (/^\S/u.test(line)) {
+            break;
+        }
+        const key = /^ {2}(?<trigger>[a-z_]+):/u.exec(line);
+        if (key) {
+            triggers.push(key.groups.trigger);
+        }
+    }
+    return triggers;
+}
+
 function validateWorkflowCommon(name, source) {
+    assert.deepEqual(
+        workflowTriggers(source),
+        ["workflow_dispatch"],
+        `${name} must run only on manual dispatch`,
+    );
     assert.match(source, /^ {2}contents: read$/mu, `${name} does not drop write permissions`);
     assert.match(source, /run: npm ci --ignore-scripts$/mu, `${name} installs with scripts`);
     assert.doesNotMatch(
@@ -493,8 +523,6 @@ function validateWorkflows({repositoryRoot: targetRepositoryRoot}) {
         ["--yes --no-install-recommends imagemagick librsvg2-bin"],
     );
 
-    assert.doesNotMatch(audit, /^ {2}(?:schedule|push|pull_request):/mu);
-    assert.match(audit, /^ {2}workflow_dispatch:$/mu);
     assert.match(audit, /run: npm audit --audit-level=low$/mu);
     assert.doesNotMatch(audit, /run: npm test/);
 }
