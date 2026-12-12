@@ -176,7 +176,15 @@ function deviceFields(device) {
 }
 
 function isStale(generatedAt, nowMs) {
-    return generatedAt !== null && nowMs - generatedAt > STALE_AFTER_MS;
+    return nowMs - generatedAt > STALE_AFTER_MS;
+}
+
+// The schema's own rule for `generatedAt`: an integer from 1. Anything else is
+// a document whose age cannot be judged, and a document whose age cannot be
+// judged cannot be drawn as live — a file a stopped runtime left behind would
+// otherwise read as connected for the rest of the session (XTPU-0244).
+function usableTimestamp(value) {
+    return Number.isInteger(value) && value >= 1 ? value : null;
 }
 
 // The six figures the panel draws, from a document already known to be one
@@ -231,9 +239,6 @@ function connectedLayoutState(document, generatedAt, token) {
 }
 
 function boundState(document, generatedAt, confirmPublisher) {
-    if (generatedAt === null || generatedAt < 1) {
-        return failed("malformed", "The runtime publisher timestamp is invalid");
-    }
     const token = document.publisherInstance;
     if (typeof token !== "string" || token.length !== 32 || !/^[a-f0-9]+$/u.test(token)) {
         return failed("malformed", "The runtime publisher identity is invalid");
@@ -255,7 +260,10 @@ function stateFromDocument(document, nowMs, confirmPublisher = () => false) {
     if (unreadable !== null) {
         return failed("malformed", unreadable);
     }
-    const generatedAt = Number.isInteger(document.generatedAt) ? document.generatedAt : null;
+    const generatedAt = usableTimestamp(document.generatedAt);
+    if (generatedAt === null) {
+        return failed("malformed", "The runtime snapshot publishes no usable timestamp");
+    }
     if ("publisherInstance" in document) {
         return boundState(document, generatedAt, confirmPublisher);
     }

@@ -352,11 +352,26 @@ test("a device that is not a record contributes nothing rather than throwing", (
     assert.deepEqual(Reader.deviceFields({}), {available: false, backend: null, reason: ""});
 });
 
-test("a snapshot with no timestamp is read rather than judged stale", () => {
-    const state = Reader.stateFromDocument(document({generatedAt: "soon"}), NOW);
+// XTPU-0244: this test used to pin the opposite — a document with no usable
+// timestamp read as connected, so a file a stopped runtime left behind drew a
+// live runtime for the rest of the session. Its age cannot be judged, and the
+// schema requires an integer from 1, so it is malformed, bound or not.
+test("a snapshot with no usable timestamp is malformed, not connected", () => {
+    for (const generatedAt of ["soon", null, undefined, 0, -5, 1.5, NOW + 0.5]) {
+        for (const extra of [{}, {publisherInstance: "a".repeat(32)}]) {
+            const state = Reader.stateFromDocument(document({generatedAt, ...extra}), NOW, () => true);
 
-    assert.equal(state.runtime, "connected");
-    assert.equal(state.generatedAt, null);
+            assert.equal(state.runtime, "malformed", `generatedAt ${String(generatedAt)}`);
+            assert.equal(state.detail, "The runtime snapshot publishes no usable timestamp");
+        }
+    }
+});
+
+test("a timestamp of 1, the schema's floor, is judged by its age", () => {
+    const state = Reader.stateFromDocument(document({generatedAt: 1}), NOW);
+
+    assert.equal(state.runtime, "stale");
+    assert.equal(state.generatedAt, 1);
 });
 
 // This used to read "degrade to empty rather than to an error", and empty is
