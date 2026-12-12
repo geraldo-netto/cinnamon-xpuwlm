@@ -6,7 +6,6 @@
 | --- | --- | --- | --- | --- |
 | XTPU-0127 | open | medium | l | Foreground/person segmentation: select a license-compatible model, freeze a labeled mask corpus and quality thresholds, export a qualified ncnn artifact, and record named-Vulkan accuracy and performance evidence. Nothing external is missing: this host provides suitable AMD Vulkan hardware and the publisher signing identity exists (`xpuwlm.local`, the Ed25519 pair under `~/.local/share/omnitensor/publisher-keys`); what is absent is the model evidence, which is the work. |
 | XTPU-0289 | open | low | s | Show a running calibration. Owner-approved 2026-12-12. Depends on omnitensor OMNI-0706 (the calibration command). While a calibration runs, the panel shows it as running work with its workload, the same way as other running jobs, and the panel's tests pin it against the published schema. |
-| XTPU-0291 | open | low | xs | `docs/cinnamon-integration.md` "Service behavior and safeguards" still says "Bound input size, request rate, execution time, result size, and retained history." A bound on result size is a ceiling on what a person is told back and a fixed execution-time bound refuses slow work, both against the never-cap rule; retained history is OmniTensor's open question OMNI-0707 (telemetry history bounded by deletion). Rewrite the line to keep only bounds on what a person selected (input size) and say what replaces the others; settle the retained-history wording with OMNI-0707. Found while doing XTPU-0290. |
 
 ## Blocked / Deferred
 

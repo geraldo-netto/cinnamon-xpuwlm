@@ -489,7 +489,7 @@ The applet should not install packages, load kernel modules, modify `udev` rules
 - Create one serial dispatch worker per physical TPU and never equate host thread count with TPU capacity.
 - Validate scheduler configuration atomically; reject negative weights, impossible hard reservations, invalid devices, and unknown models.
 - Normalize relative weights instead of requiring them to add to 100, and define whether unused reservations or caps are borrowable.
-- Bound input size, request rate, execution time, result size, and retained history.
+- Bound what a person selected (how many files, how large) and the control socket's frames and per-caller request rate; bound nothing a person is told back. Execution time has no fixed deadline: slow work is still work, and the person cancels a job they no longer want. A result is never truncated: work too large for one generation is split, and the answer is the whole of it. How long recorded history is kept is OmniTensor's open question OMNI-0707 (its telemetry recorder deletes the oldest samples today); the applet keeps no history of its own.
 - Treat paths, URIs, file descriptors, feature values, and applet settings as untrusted input even on the session bus.
 - Use stable error codes for device missing, permission denied, incompatible runtime, model load failure, invalid input, timeout, cancellation, overload, and internal failure.
 - Keep deterministic safety or authorization policy outside the model and outside the applet.
