@@ -146,7 +146,10 @@ command.
 
 A launch reports that the client *started*, not that it succeeded: the client
 owns its own window and its own errors, and the panel must not sit waiting to
-find out. A launch that could not start at all is reported as a notification
+find out. The client is one instance per session: while it is running, the
+spawned `xpuwlm ui` hands itself to that instance over the session bus, which
+brings its launcher forward, and exits 0 straight away — so a second click is
+still one short-lived process, never a second launcher. A launch that could not start at all is reported as a notification
 naming the likely cause.
 
 ## Lifecycle
