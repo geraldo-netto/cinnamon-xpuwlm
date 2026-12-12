@@ -67,7 +67,7 @@ has to get right, not as a description of anything shipped here.
 
 Keep inference out of `applet.js`. Applet code participates in the desktop UI event loop, so blocking model loading, file decoding, device recovery, synchronous inference, state-file replacement, or directory enumeration can make the panel unresponsive. GJS provides asynchronous D-Bus proxies and method calls through `Gio.DBusProxy`; use those calls and service-emitted signals to update the UI. Defer a button's state-changing action until the next main-loop turn when it can rebuild the popup, so Clutter finishes dispatching `clicked` before the action destroys that button's actor tree. [GJS D-Bus guide](https://gjs.guide/guides/gio/dbus.html) · [`Gio.DBusProxy` reference](https://docs.gtk.org/gio/class.DBusProxy.html)
 
-The service should normally be the only process that owns a given inference interpreter and its model schedule. Put requests into a bounded queue, serialize them initially, and add concurrency only after measuring the specific runtime, models, device count, and host. This also prevents multiple panel instances from independently loading models and competing for the same TPU.
+The service should normally be the only process that owns a given inference interpreter and its model schedule. Put requests into a queue where each job waits until it runs or is cancelled, serialize them initially, and add concurrency only after measuring the specific runtime, models, device count, and host. This also prevents multiple panel instances from independently loading models and competing for the same TPU.
 
 ### Portable client composition
 
@@ -90,7 +90,7 @@ Coral's public C++ API allows more than one TensorFlow Lite interpreter to share
 
 | Question | Answer |
 | --- | --- |
-| Can clients submit multiple inference jobs at once? | Yes. The service can accept them concurrently and place them in bounded per-workload queues. |
+| Can clients submit multiple inference jobs at once? | Yes. The service can accept them concurrently and place them in per-workload queues, where each job waits until it runs or is cancelled. |
 | Can host preprocessing and postprocessing overlap TPU work? | Yes, if separate host workers and buffers are used and end-to-end measurements show a benefit. |
 | Can one TensorFlow Lite interpreter be invoked by several jobs simultaneously? | Do not design for that. Give an interpreter only one active invocation and serialize access to it. |
 | Can several interpreters share one Edge TPU? | The C++ API supports interpreters sharing one `EdgeTpuContext`, but the service should schedule their TPU invocations sequentially. |
@@ -130,7 +130,7 @@ Control clients
      v
 Admission control
   - validate workload and model
-  - enforce queue, rate, size, and deadline limits
+  - enforce rate, input-size, and deadline limits
      |
      v
 Per-workload queues
@@ -159,18 +159,18 @@ Use the following controls per workload:
 | `min_share` | Optional soft reservation checked over a defined window |
 | `max_share` | Optional cap that can deliberately leave capacity unused |
 | `priority_class` | Separate interactive, normal, background, and maintenance latency classes |
-| `max_queue` | Bound memory use and maximum stale work |
 | `max_inflight` | Bound host-side preprocessing and result work; it does not create TPU parallelism |
 | `max_rate` and `burst` | Token-bucket admission control before the scheduler |
 | `deadline_ms` | Drop, degrade, or reroute a job that can no longer be useful |
 | `max_consecutive` | Limit cache-friendly batching so one model cannot monopolize the device |
 | `max_batch_wait_ms` | Bound how long the scheduler waits to collect same-model work |
 | `device_affinity` | Prefer or require a particular physical TPU |
-| `overflow_policy` | Reject newest, reject oldest, coalesce, or sample according to workload semantics; CPU fallback is deliberately excluded |
+
+There is deliberately no queue-length control and so no overflow policy: OmniTensor removed its per-backend queue bound (OMNI-0701). A queued job waits until it runs or is cancelled, memory is checked when a plugin slot is handed out, and work is never refused, dropped or spilled onto the CPU because a queue is long.
 
 A reasonable hybrid policy is:
 
-1. Reject unknown workload IDs, unknown model IDs, oversized inputs, expired deadlines, and requests beyond queue or rate limits.
+1. Reject unknown workload IDs, unknown model IDs, oversized inputs, expired deadlines, and requests beyond rate limits.
 2. Serve urgent jobs whose deadlines are approaching, subject to a bounded urgent-work budget.
 3. Otherwise choose by weighted measured-time deficit, with aging so low-priority queues eventually progress.
 4. Prefer the currently cached model only within `max_consecutive` and `max_batch_wait_ms` bounds.
@@ -190,25 +190,21 @@ Strict priority alone is unsuitable for a shared service because continuous high
     "interactive": {
       "weight": 25,
       "priority_class": "interactive",
-      "max_queue": 8,
       "max_consecutive": 2
     },
     "monitoring": {
       "weight": 25,
       "priority_class": "normal",
-      "max_queue": 32,
       "max_consecutive": 4
     },
     "indexing": {
       "weight": 25,
       "priority_class": "background",
-      "max_queue": 128,
       "max_consecutive": 8
     },
     "maintenance": {
       "weight": 25,
       "priority_class": "maintenance",
-      "max_queue": 16,
       "max_consecutive": 4
     }
   }
@@ -242,7 +238,7 @@ Multiple devices are the only documented path to actual device-level parallelism
 | Pooled least-loaded | Send compatible jobs to the device with the least queued estimated time |
 | Model affinity | Keep a model on one device to preserve its parameter cache |
 | Workload affinity | Keep latency-sensitive or high-volume work on a predictable device |
-| Spillover | Use a preferred device, then another accelerator when a queue limit is reached; this design deliberately never spills onto the CPU |
+| Spillover | Use a preferred device, then another accelerator when the preferred device's queued estimated time exceeds the other's; this design deliberately never spills onto the CPU |
 | Replicated model | Load the same model on several TPUs for higher request throughput |
 | Segmented pipeline | Reserve several TPUs for consecutive segments of one large model |
 
@@ -491,9 +487,9 @@ The applet should not install packages, load kernel modules, modify `udev` rules
 - Verify the device and run a known compiled model from the same unprivileged account before involving Cinnamon.
 - Load only models from an allowlisted bundle and validate model metadata, tensor shapes, preprocessing, labels, and runtime compatibility.
 - Create one serial dispatch worker per physical TPU and never equate host thread count with TPU capacity.
-- Validate scheduler configuration atomically; reject negative weights, impossible hard reservations, invalid devices, unknown models, and unbounded queues.
+- Validate scheduler configuration atomically; reject negative weights, impossible hard reservations, invalid devices, and unknown models.
 - Normalize relative weights instead of requiring them to add to 100, and define whether unused reservations or caps are borrowable.
-- Bound input size, queue length, request rate, execution time, result size, and retained history.
+- Bound input size, request rate, execution time, result size, and retained history.
 - Treat paths, URIs, file descriptors, feature values, and applet settings as untrusted input even on the session bus.
 - Use stable error codes for device missing, permission denied, incompatible runtime, model load failure, invalid input, timeout, cancellation, overload, and internal failure.
 - Keep deterministic safety or authorization policy outside the model and outside the applet.
@@ -507,7 +503,7 @@ The applet should not install packages, load kernel modules, modify `udev` rules
 1. Confirm device access and inference with a command-line smoke test as the Cinnamon user.
 2. Implement the standalone service and test model loading, preprocessing, inference, postprocessing, shutdown, and device-disconnect recovery without an applet.
 3. Add one serial worker per physical TPU and prove that direct concurrent clients cannot bypass the broker.
-4. Add bounded per-workload queues, admission control, deadlines, cancellation, and FIFO scheduling first.
+4. Add per-workload queues, admission control, deadlines, cancellation, and FIFO scheduling first.
 5. Add measured-time accounting, weighted fairness, aging, and bounded model-affinity batching; test them with synthetic long and short jobs.
 6. Verify requested versus achieved shares under saturation, partial load, idle workloads, cold loads, model switches, failures, and overload.
 7. Freeze a small versioned control contract — a D-Bus interface tested with `gdbus` or `busctl --user`, or a socket protocol with a `describe-contract` handshake, which is what this project froze.
