@@ -78,3 +78,17 @@ test("the packaged reader contract matches the canonical exporter byte for byte"
     });
     assert.equal(readText(appletRoot, "lib/runtime-contract.js"), generated);
 });
+
+test("the idle heartbeat the stale margin is built on is the runtime's own (XTPU-0273)", (t) => {
+    if (service.resolve("src/omnitensor/publish_loop.py") === null) {
+        t.skip(service.skipReason);
+        return;
+    }
+    const SnapshotReader = require("../../files/cinnamon-xpuwlm@geraldo-netto/lib/snapshot-reader.js");
+    const seconds = execFileSync(
+        "python3",
+        ["-c", "from omnitensor.publish_loop import IDLE_PUBLISH_INTERVAL_S as s; print(s)"],
+        {encoding: "utf8", env: {...process.env, PYTHONPATH: path.join(service.root, "src")}},
+    );
+    assert.equal(SnapshotReader.IDLE_HEARTBEAT_MS, Number(seconds) * 1000);
+});

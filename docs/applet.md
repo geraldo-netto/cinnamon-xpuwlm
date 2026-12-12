@@ -83,9 +83,9 @@ panel draws rather than an error it swallows:
 
 | State | What it means |
 | --- | --- |
-| `connected` | The snapshot's publisher answered on the control socket. A snapshot without an identity uses the 15-second age check. |
+| `connected` | The snapshot's publisher answered on the control socket. A snapshot without an identity uses the 20-second age check: two of the runtime's 10-second idle heartbeats. |
 | `absent` | No snapshot file: the runtime is not running. |
-| `stale` | The publisher failed to confirm its identity, or a snapshot without an identity exceeded 15 seconds. |
+| `stale` | The publisher failed to confirm its identity, or a snapshot without an identity is older than 20 seconds (two idle heartbeats). |
 | `malformed` | Not JSON, not an object, not snapshot version 1, or missing a member the panel's figures come from — `devices`, `metrics`, `alerts`, and the two counts inside `metrics`, all of which the canonical schema requires. The line names the member. A snapshot is read whatever size it has grown to. |
 | `unreadable` | The file exists but could not be read, or the read the panel asked for has not answered for longer than the staleness window — a stalled mount does not stop the panel, it is reported. The four refusals a desk actually meets are said in words — permission denied, and a path that names a directory, runs through a file, or loops through symbolic links — and a path that starts with neither `/` nor `~/` is refused as unresolvable rather than looked for in Cinnamon's working directory. Anything else keeps the platform's own error. |
 

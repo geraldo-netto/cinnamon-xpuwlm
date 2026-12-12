@@ -25,9 +25,16 @@ const RuntimeContract = require("./runtime-contract.js");
 // would report a working runtime as absent — the failure the panel exists to
 // tell apart from a real one.
 const MAX_SNAPSHOT_BYTES = null;
+// How often an idle runtime republishes its snapshot as proof of life:
+// OmniTensor's `publish_loop.IDLE_PUBLISH_INTERVAL_S`, which a contract test
+// holds this to. The one number the staleness margin is derived from.
+const IDLE_HEARTBEAT_MS = 10000;
 // The age fallback applies only to documents without a publisher identity.
-// Bound documents are current while the matching invocation answers.
-const STALE_AFTER_MS = 15000;
+// Bound documents are current while the matching invocation answers. Two idle
+// heartbeats: one missed publish is a slow desk, two is a runtime that stopped
+// (XTPU-0273). It was 15 seconds, five past one heartbeat, which a single
+// late publish on a loaded machine could cross.
+const STALE_AFTER_MS = 2 * IDLE_HEARTBEAT_MS;
 // The one contract number the panel does check. The canonical schema pins
 // `version` to 1, and the deployment order is reader before writer, so a
 // document announcing anything else is a runtime this panel is too old to
@@ -487,6 +494,7 @@ module.exports = {
     connectedState,
     deviceFields,
     EMPTY_STATE,
+    IDLE_HEARTBEAT_MS,
     MAX_SNAPSHOT_BYTES,
     READ_REFUSALS,
     REQUIRED_COUNTS,

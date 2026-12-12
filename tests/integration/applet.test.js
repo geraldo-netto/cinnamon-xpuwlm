@@ -934,11 +934,12 @@ test("a read that never answers is drawn rather than waited on in silence", () =
     assert.equal(applet._state.runtime, "connected");
 
     clock += 8000;
+    const waited = (SnapshotReader.STALE_AFTER_MS + 8000) / 1000;
     assert.equal(applet.refresh(), true);
     assert.equal(applet._state.runtime, "unreadable");
     assert.equal(
         applet._tooltip.text,
-        "XPU Workload Manager — The runtime snapshot has not answered in 23 seconds",
+        `XPU Workload Manager — The runtime snapshot has not answered in ${waited} seconds`,
     );
     assert.equal(pending.length, 1, "the read is still the mainloop's, and still the only one");
     // And the popup names the file it is stuck on, resolved, like every other
@@ -952,8 +953,9 @@ test("a read that never answers is drawn rather than waited on in silence", () =
     );
 
     // And the answer, if it ever comes, is still the one drawn — judged
-    // against the clock of the turn it arrived in, which by now is 23 seconds
-    // past a snapshot that was fresh when the read was asked for.
+    // against the clock of the turn it arrived in, which by now is the stale
+    // margin and eight seconds past a snapshot that was fresh when the read was
+    // asked for.
     pending.pop()();
     assert.equal(applet._state.runtime, "stale");
     applet.on_applet_removed_from_panel();

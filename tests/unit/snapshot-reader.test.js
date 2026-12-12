@@ -98,6 +98,18 @@ test("a snapshot nobody has republished is stale, not current", () => {
     assert.equal(state.available, false);
 });
 
+test("the stale margin is two idle heartbeats, twenty seconds", () => {
+    assert.equal(Reader.STALE_AFTER_MS, 2 * Reader.IDLE_HEARTBEAT_MS);
+    assert.equal(Reader.STALE_AFTER_MS, 20000);
+});
+
+test("one late heartbeat is a slow desk, not a stopped runtime (XTPU-0273)", () => {
+    const late = NOW + Reader.IDLE_HEARTBEAT_MS + 5000;
+
+    assert.equal(Reader.stateFromDocument(document(), late).runtime, "connected");
+    assert.equal(Reader.stateFromDocument(document(), NOW + Reader.STALE_AFTER_MS).runtime, "connected");
+});
+
 test("a missing file is the runtime not running, not a failure to report", () => {
     const missing = Object.assign(new Error("gone"), {code: 1});
     const state = readNow(environment({throws: missing}), "~/state.json", NOW);
