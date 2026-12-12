@@ -68,6 +68,10 @@ const EMPTY_STATE = Object.freeze({
     attention: 0,
     advisories: 0,
     paused: false,
+    // The model calibration in hand (omnitensor OMNI-0706), or null. It is
+    // running work like any job — it holds a workload's GPU for as long as it
+    // runs — so the panel says so, and names the workload.
+    calibration: null,
     generatedAt: null,
     // The file the state was read from, expanded. Carried by the state rather
     // than asked of the applet because it is the answer to "which file", and
@@ -203,7 +207,8 @@ function deviceFields(device) {
 }
 
 function pollSeconds(state) {
-    const busy = state.runtime === "connected" && (state.running > 0 || state.queued > 0);
+    const working = state.running > 0 || state.queued > 0 || state.calibration !== null;
+    const busy = state.runtime === "connected" && working;
     return busy ? LOADED_PUBLISH_SECONDS : IDLE_POLL_SECONDS;
 }
 
@@ -219,7 +224,29 @@ function usableTimestamp(value) {
     return Number.isInteger(value) && value >= 1 ? value : null;
 }
 
-// The six figures the panel draws, from a document already known to be one
+// The calibration in hand, from the snapshot's `calibrations` block.
+//
+// The block is optional — a runtime that cannot calibrate leaves it out — so
+// its absence is no calibration rather than a malformed document, and so is
+// an `active` that names no workload. Which model of how many is carried for
+// the popup; the case count is left to the client, where it is drawn as
+// progress, because a panel line rewritten on every case is noise.
+const STOPPING_CALIBRATION = Object.freeze(["cancelling", "stopping"]);
+
+function activeCalibration(document) {
+    const active = isRecord(document.calibrations) ? document.calibrations.active : null;
+    if (!isRecord(active) || typeof active.workloadId !== "string" || active.workloadId === "") {
+        return null;
+    }
+    return Object.freeze({
+        workloadId: active.workloadId,
+        stopping: STOPPING_CALIBRATION.includes(active.state),
+        modelIndex: isCount(active.modelIndex) ? active.modelIndex : 0,
+        modelCount: isCount(active.modelCount) ? active.modelCount : 0,
+    });
+}
+
+// The figures the panel draws, from a document already known to be one
 // this panel can read. Absent is not zero anywhere: a field the runtime did
 // not publish falls back to the empty state's value rather than to a figure
 // the panel would then show as fact.
@@ -236,6 +263,7 @@ function connectedState(document, generatedAt) {
         attention: unresolvedAlerts(document.alerts, (severity) => ATTENTION_SEVERITIES.includes(severity)),
         advisories: unresolvedAlerts(document.alerts, (severity) => severity === "advisory"),
         paused: document.policy.paused === true,
+        calibration: activeCalibration(document),
         generatedAt,
     });
 }
@@ -518,6 +546,8 @@ function readSnapshotAsync(environment, filename, clock, deliverState, confirmPu
 module.exports = {
     ATTENTION_SEVERITIES,
     BACKEND_ORDER,
+    STOPPING_CALIBRATION,
+    activeCalibration,
     connectedState,
     deviceFields,
     EMPTY_STATE,

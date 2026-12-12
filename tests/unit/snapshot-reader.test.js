@@ -833,3 +833,61 @@ test("only a live, enabled, serving desktop profile offers layout proposals", ()
         }
     }
 });
+
+// XTPU-0289: a model calibration (omnitensor OMNI-0706) is running work, and
+// the reader carries which workload it is for.
+const CALIBRATING = {
+    workloadId: "selected-text-tools",
+    state: "running",
+    modelId: "qwen3-4b-q4-k-m",
+    modelIndex: 2,
+    modelCount: 3,
+    casesDone: 7,
+    caseCount: 40,
+};
+
+test("a running calibration is read with its workload and which model it is on", () => {
+    const state = Reader.stateFromDocument(
+        document({calibrations: {active: CALIBRATING, queued: [], results: {}}}),
+        NOW,
+    );
+
+    assert.deepEqual(state.calibration, {
+        workloadId: "selected-text-tools",
+        stopping: false,
+        modelIndex: 2,
+        modelCount: 3,
+    });
+    assert.ok(Object.isFrozen(state.calibration));
+});
+
+test("a calibration being cancelled or stopped is read as stopping", () => {
+    for (const word of Reader.STOPPING_CALIBRATION) {
+        const active = {...CALIBRATING, state: word};
+        assert.equal(Reader.activeCalibration({calibrations: {active}}).stopping, true);
+    }
+});
+
+test("no calibration block, an idle one, or one naming no workload is no calibration", () => {
+    assert.equal(Reader.stateFromDocument(document(), NOW).calibration, null);
+    assert.equal(Reader.EMPTY_STATE.calibration, null);
+    for (const calibrations of [
+        null,
+        [],
+        {active: null, queued: ["file-organizer"], results: {}},
+        {active: {...CALIBRATING, workloadId: ""}},
+        {active: {...CALIBRATING, workloadId: 7}},
+        {active: "selected-text-tools"},
+    ]) {
+        assert.equal(Reader.activeCalibration({calibrations}), null);
+    }
+});
+
+test("counts the reader cannot use read as zero rather than as the value", () => {
+    const active = {...CALIBRATING, modelIndex: -1, modelCount: "3"};
+    const calibration = Reader.activeCalibration({calibrations: {active}});
+
+    assert.equal(calibration.modelIndex, 0);
+    assert.equal(calibration.modelCount, 0);
+    assert.equal(calibration.stopping, false);
+});

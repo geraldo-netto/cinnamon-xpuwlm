@@ -315,3 +315,62 @@ test("plural selection is by count, not by whether the count is truthy", () => {
     assert.equal(PanelStatus.plural(0, "item", "items"), "items");
     assert.equal(PanelStatus.plural(2, "item", "items"), "items");
 });
+
+// XTPU-0289: a running calibration is running work with its workload named.
+const CALIBRATION = Object.freeze({
+    workloadId: "selected-text-tools",
+    stopping: false,
+    modelIndex: 2,
+    modelCount: 3,
+});
+
+test("a calibration on an otherwise idle runtime is what the panel says it is doing", () => {
+    const model = PanelStatus.panelModel(state({queued: 0, running: 0, calibration: CALIBRATION}));
+
+    assert.equal(model.status, "online");
+    assert.equal(
+        model.tooltip,
+        "XPU Workload Manager — online, calibrating selected-text-tools, model 2 of 3",
+    );
+    assert.equal(
+        model.accessibleName,
+        "XPU Workload Manager, online: calibrating selected-text-tools, model 2 of 3",
+    );
+});
+
+test("a calibration rides beside running jobs and ahead of a queue", () => {
+    assert.equal(
+        PanelStatus.workText(state({queued: 0, running: 2, calibration: CALIBRATION})),
+        "2 running, calibrating selected-text-tools, model 2 of 3",
+    );
+    assert.equal(
+        PanelStatus.workText(state({queued: 4, running: 0, calibration: CALIBRATION})),
+        "calibrating selected-text-tools, model 2 of 3",
+    );
+});
+
+test("a calibration says when it is stopping, and before its first model", () => {
+    assert.equal(
+        PanelStatus.calibrationText({...CALIBRATION, stopping: true}),
+        "stopping the calibration of selected-text-tools",
+    );
+    assert.equal(
+        PanelStatus.calibrationText({...CALIBRATION, modelIndex: 0}),
+        "calibrating selected-text-tools",
+    );
+    assert.equal(
+        PanelStatus.calibrationText({...CALIBRATION, modelCount: 0}),
+        "calibrating selected-text-tools",
+    );
+});
+
+test("the popup's Running line names the calibration beside the count", () => {
+    const lines = PanelStatus.popupLines(state({running: 0, calibration: CALIBRATION}));
+
+    assert.equal(lines.length, PanelStatus.MAX_POPUP_LINES);
+    assert.deepEqual(lines[3], {
+        label: "Running",
+        value: "0, calibrating selected-text-tools, model 2 of 3",
+    });
+    assert.equal(PanelStatus.runningText(state({running: 1})), "1");
+});

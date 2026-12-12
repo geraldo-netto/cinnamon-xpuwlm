@@ -55,6 +55,10 @@ const CONSUMED_FIELDS = [
     ["properties", "metrics", "properties", "runningProfiles"],
     ["properties", "alerts", "items", "properties", "resolved"],
     ["properties", "policy", "properties", "paused"],
+    ["properties", "calibrations", "properties", "active", "anyOf", "0", "properties", "workloadId"],
+    ["properties", "calibrations", "properties", "active", "anyOf", "0", "properties", "state"],
+    ["properties", "calibrations", "properties", "active", "anyOf", "0", "properties", "modelIndex"],
+    ["properties", "calibrations", "properties", "active", "anyOf", "0", "properties", "modelCount"],
 ];
 
 function declaredAt(schema, segments) {
@@ -201,4 +205,33 @@ test("the device reason declares no ceiling", () => {
     ]);
     assert.ok(reason, "the schema declares the reason field");
     assert.equal(reason.maxLength, undefined);
+});
+
+// XTPU-0289: the panel shows a running calibration (omnitensor OMNI-0706).
+// The block is optional — a runtime that cannot calibrate leaves it out — and
+// `active` is null when nothing calibrates, so the reader must read both as
+// "no calibration" rather than refusing the document. The words it reads as
+// stopping must be words the runtime can publish.
+test("the calibration the panel reads is optional, nullable, and in the schema's words", (t) => {
+    const schema = readServiceJson(SCHEMA_PATH);
+    if (schema === null) {
+        t.skip(SKIP_REASON);
+        return;
+    }
+    assert.equal(schema.required.includes("calibrations"), false);
+    assert.equal(
+        SnapshotReader.REQUIRED_MEMBERS.some(({name}) => name === "calibrations"),
+        false,
+    );
+    const active = declaredAt(schema, ["properties", "calibrations", "properties", "active"]);
+    assert.ok(active.anyOf.some((shape) => shape.type === "null"));
+    const states = active.anyOf[0].properties.state.enum;
+    for (const word of SnapshotReader.STOPPING_CALIBRATION) {
+        assert.ok(states.includes(word), `the runtime never publishes calibration state ${word}`);
+    }
+    assert.ok(states.includes("running"));
+    assert.deepEqual(
+        [...active.anyOf[0].required].sort(),
+        ["caseCount", "casesDone", "modelCount", "modelId", "modelIndex", "state", "workloadId"],
+    );
 });

@@ -111,14 +111,45 @@ function reviewText(state) {
     return parts.length > 0 ? parts.join(", ") : "Nothing";
 }
 
+// A model calibration is running work with a workload's name on it
+// (omnitensor OMNI-0706): it holds that workload's GPU, so "Ready" would be
+// wrong while it runs. Lower case, because it is read mid-sentence.
+function calibrationText(calibration) {
+    if (calibration.stopping) {
+        return format("stopping the calibration of %s", calibration.workloadId);
+    }
+    if (calibration.modelIndex > 0 && calibration.modelCount > 0) {
+        return format(
+            "calibrating %s, model %d of %d",
+            calibration.workloadId,
+            calibration.modelIndex,
+            calibration.modelCount,
+        );
+    }
+    return format("calibrating %s", calibration.workloadId);
+}
+
 function workText(state) {
+    const calibration = state.calibration ? calibrationText(state.calibration) : null;
     if (state.running > 0) {
-        return format("%d running", state.running);
+        const running = format("%d running", state.running);
+        return calibration ? format("%s, %s", running, calibration) : running;
+    }
+    if (calibration) {
+        return calibration;
     }
     if (state.queued > 0) {
         return format("%d queued", state.queued);
     }
     return "Ready";
+}
+
+// The popup's Running line: the count, and the calibration beside it.
+function runningText(state) {
+    if (!state.calibration) {
+        return String(state.running);
+    }
+    return format("%d, %s", state.running, calibrationText(state.calibration));
 }
 
 // The panel's name, written once. It used to be written ten times over — a
@@ -226,7 +257,7 @@ function popupLines(state) {
             value: state.available ? backendLabel(state) : NO_DEVICE_LABEL,
         },
         {label: "Queued", value: String(state.queued)},
-        {label: "Running", value: String(state.running)},
+        {label: "Running", value: runningText(state)},
         {
             // "Needs review: 0 items need review" says the label twice and the
             // number once; nothing to review is worth one word.
@@ -254,6 +285,7 @@ module.exports = {
     advisoryText,
     attentionText,
     backendLabel,
+    calibrationText,
     detectedModel,
     offlineModel,
     panelIconName,
@@ -261,6 +293,7 @@ module.exports = {
     pausedText,
     plural,
     popupLines,
+    runningText,
     runtimeLabel,
     statusModel,
     workText,

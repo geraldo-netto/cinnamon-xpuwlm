@@ -22,6 +22,13 @@ test("regression: work in hand is read at the runtime's two-second publish pace"
     assert.equal(Reader.pollSeconds(state({queued: 3})), 2);
 });
 
+test("regression: a running calibration is work in hand too (XTPU-0289)", () => {
+    const calibration = {workloadId: "file-organizer", stopping: false, modelIndex: 1, modelCount: 2};
+
+    assert.equal(Reader.pollSeconds(state({calibration})), 2);
+    assert.equal(Reader.pollSeconds({...Reader.EMPTY_STATE, calibration}), 5);
+});
+
 test("regression: an idle or absent runtime is read every five seconds", () => {
     assert.equal(Reader.pollSeconds(state({})), 5);
     assert.equal(Reader.pollSeconds({...Reader.EMPTY_STATE, queued: 4}), 5);

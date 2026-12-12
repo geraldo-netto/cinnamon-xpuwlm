@@ -79,6 +79,15 @@ review line, without displacing the paused or running state. An alert the
 runtime has acknowledged (`runtime-resolve-alert`) is resolved and counts for
 neither.
 
+A model calibration (OMNI-0706 in the runtime) is running work: it holds a
+workload's GPU while every model the workload can select runs its evaluation
+corpus. While one runs, the tooltip, the accessible name and the popup's
+Running line name it with its workload and which model it is on ("online,
+calibrating selected-text-tools, model 2 of 3"), beside any running jobs, and
+say when it is stopping. The snapshot's `calibrations` block is optional, so a
+runtime that cannot calibrate is read as calibrating nothing. Progress within a
+model, the queue behind it and the measured results are the client's to draw.
+
 A status the helper does not recognise draws as unavailable rather than asking
 Cinnamon for an icon file the payload does not ship.
 
@@ -86,7 +95,7 @@ Cinnamon for an icon file the payload does not ship.
 
 The snapshot is read from the path in settings at the runtime's own pace:
 every two seconds — the service's publish interval under load — while the last
-reading had work running or queued, and every five seconds otherwise, four
+reading had work running or queued or a calibration in hand, and every five seconds otherwise, four
 times inside the 20-second stale margin. The snapshot's directory is also
 watched, so a publish is read as soon as the runtime renames it into place and
 a job started on an idle desk appears without waiting for the slower timer;
