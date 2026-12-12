@@ -1,5 +1,7 @@
 "use strict";
 
+const RuntimeContract = require("./runtime-contract.js");
+
 // Reading the runtime's published snapshot, for the panel and nothing else.
 //
 // The helper no longer models the runtime — the Python client does, against
@@ -43,8 +45,8 @@ const STALE_AFTER_MS = 15000;
 // read. Saying so is the point: an unrecognised document rendered field by
 // field draws a healthy runtime with nothing queued, nothing running and
 // nothing to review — the same picture as an idle desk.
-const SNAPSHOT_VERSION = 1;
-const RUNTIME_STATE_PATH = "~/.local/state/xpu-workload-manager/state.json";
+const SNAPSHOT_VERSION = RuntimeContract.snapshotVersion;
+const RUNTIME_STATE_PATH = RuntimeContract.snapshotPath;
 
 const EMPTY_STATE = Object.freeze({
     runtime: "absent",
